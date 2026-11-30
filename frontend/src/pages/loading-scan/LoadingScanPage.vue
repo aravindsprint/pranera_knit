@@ -67,6 +67,19 @@
           </div>
         </div>
 
+        <!-- Big result mark after each scan: tick / already scanned / wrong -->
+        <transition name="flash">
+          <div v-if="flash" :key="flash.id" class="flash" :class="`flash--${flash.kind}`" @click="flash = null">
+            <div class="flash__mark">
+              <svg v-if="flash.kind === 'ok'" viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18" /></svg>
+              <svg v-else-if="flash.kind === 'warn'" viewBox="0 0 52 52"><path d="M26 13 v16" /><path d="M26 38 v1" /></svg>
+              <svg v-else viewBox="0 0 52 52"><path d="M17 17 l18 18" /><path d="M35 17 l-18 18" /></svg>
+            </div>
+            <div class="flash__title">{{ flash.title }}</div>
+            <div v-if="flash.roll" class="flash__roll">{{ flash.roll }}</div>
+          </div>
+        </transition>
+
         <!-- Tabs -->
         <div class="chips">
           <button v-for="t in tabs" :key="t.key" class="chip" :class="{ 'chip--active': tab === t.key }" @click="tab = t.key">
@@ -114,6 +127,7 @@
               </div>
             </div>
             <div class="roll__side">
+              <i v-if="r.scanned && tab !== 'wrong'" class="pi pi-check-circle roll__tick"></i>
               <span class="roll__qty">{{ fmtNum(r.qty) }} {{ r.uom }}</span>
               <button v-if="tab !== 'pending'" class="btn-link" @click="undo(r.roll_no)">Undo</button>
             </div>
@@ -209,9 +223,11 @@ async function submitCode(code) {
     data.value = res.checklist
     last.value = res
     buzz(res.result)
+    showFlash(res.result, res.roll_no || code)
   } catch (e) {
     last.value = { result: 'Error', message: e.message }
     buzz('Error')
+    showFlash('Error', code)
   } finally {
     scanning.value = false
   }
@@ -222,6 +238,19 @@ function submitManual() {
   lastCode = ''
   submitCode(v)
   nextTick(() => scanInput.value?.focus())
+}
+// Full-screen mark the loader can see from a distance: green tick when the
+// roll belongs on this vehicle, amber when it was already scanned, red cross
+// when it's wrong. Clears itself; a tap clears it sooner.
+const flash = ref(null)
+let flashTimer = null
+let flashSeq = 0
+function showFlash(result, roll) {
+  const kind = { Matched: 'ok', Duplicate: 'warn' }[result] || 'bad'
+  const title = { ok: 'Scanned', warn: 'Already scanned', bad: result === 'Error' ? 'Scan failed' : 'Wrong roll' }[kind]
+  flash.value = { id: ++flashSeq, kind, title, roll }
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => { flash.value = null }, kind === 'ok' ? 1200 : 2200)
 }
 function buzz(result) {
   try {
@@ -283,7 +312,7 @@ async function sync() {
 }
 watch(gateEntry, sync)
 onMounted(sync)
-onBeforeUnmount(stopCamera)
+onBeforeUnmount(() => { clearTimeout(flashTimer); stopCamera() })
 </script>
 
 <style scoped>
@@ -347,4 +376,29 @@ onBeforeUnmount(stopCamera)
 .roll__no { font-weight: 700; font-size: 15px; }
 .roll__side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .roll__qty { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.roll__tick { color: #16a34a; font-size: 26px; }
+
+.flash {
+  position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center;
+}
+.flash--ok { background: rgba(22, 163, 74, 0.94); }
+.flash--warn { background: rgba(217, 119, 6, 0.94); }
+.flash--bad { background: rgba(220, 38, 38, 0.95); }
+.flash__mark {
+  width: min(56vw, 240px); height: min(56vw, 240px); border-radius: 50%;
+  background: #fff; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25); animation: flash-pop .28s ease-out;
+}
+.flash__mark svg { width: 72%; height: 72%; fill: none; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.flash--ok .flash__mark svg { stroke: #16a34a; stroke-dasharray: 48; stroke-dashoffset: 48; animation: flash-draw .3s .12s ease-out forwards; }
+.flash--warn .flash__mark svg { stroke: #d97706; }
+.flash--bad .flash__mark svg { stroke: #dc2626; }
+.flash__title { color: #fff; font-size: 34px; font-weight: 800; letter-spacing: .01em; }
+.flash__roll { color: #fff; font-size: 20px; font-weight: 600; opacity: .95; word-break: break-all; }
+@keyframes flash-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes flash-draw { to { stroke-dashoffset: 0; } }
+.flash-enter-active { transition: opacity .12s; }
+.flash-leave-active { transition: opacity .25s; }
+.flash-enter-from, .flash-leave-to { opacity: 0; }
 </style>
