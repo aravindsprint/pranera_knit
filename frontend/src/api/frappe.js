@@ -997,3 +997,21 @@ export const scanLoadingRoll = (gateEntry, code) =>
 
 export const undoLoadingScan = (gateEntry, rollNo) =>
   call(`${LS_API}.undo_scan`, { gate_entry: gateEntry, roll_no: rollNo }).then(r => r.message)
+
+// ── Needle / Sinker Capacity ──────────────────────────────────────────────
+// pranera_knit/api/needle_capacity.py — per-machine needle / sinker
+// capacity, counted spare stock and the spare % it should keep.
+const NC_API = 'pranera_knit.api.needle_capacity'
+
+export const getNeedleCapacityOverview = () =>
+  call(`${NC_API}.get_overview`).then(r => r.message)
+
+export const getNeedleSpareItems = () =>
+  call(`${NC_API}.get_spare_items`).then(r => r.message || [])
+
+export const saveNeedleCapacity = ({ workstation, items, spare_percent, counted_on, remarks }) =>
+  call(`${NC_API}.save_machine`, {
+    workstation, items: JSON.stringify(items || []),
+    spare_percent: spare_percent ?? undefined, counted_on: counted_on || undefined,
+    remarks: remarks ?? undefined,
+  }).then(r => r.message)

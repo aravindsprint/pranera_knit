@@ -37,6 +37,10 @@ doctype_js = {
 #   knit-jobcard-qi-recreate (After Insert)  — auto-create draft QI on amendment
 # Keep those Server Scripts disabled (not deleted) as a reference backup.
 doc_events = {
+    # Needle / Sinker Capacity page: spare target + required qty per row.
+    "Machine Needle Setup": {
+        "validate": "pranera_knit.needle_capacity.compute",
+    },
     # Keep roll numbers continuous: only the last, empty, unused roll may be
     # deleted (pranera_knit.roll_numbering).
     "Roll": {
