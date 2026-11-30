@@ -28,3 +28,4 @@ pranera_knit.patches.v1_24.add_knit_down_gps
 pranera_knit.patches.v1_26.index_outward_request_links
 pranera_knit.patches.v1_27.add_knit_down_final_approval
 pranera_knit.patches.v1_28.add_needle_capacity
+pranera_knit.patches.v1_29.add_machine_status_email
