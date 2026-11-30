@@ -228,3 +228,12 @@ override_whitelisted_methods = {
     # negative-stock failure, with an email to the audit team.
     "knit_submit_roll_packing_list_v2": "pranera_knit.api.job_card_submit.submit_roll_packing_list_v2",
 }
+
+# Machine Status email (pranera_knit/machine_status_email.py): 9 AM and 6 PM,
+# to the list in Desk → Machine Status Email Settings.
+scheduler_events = {
+    "cron": {
+        "0 9 * * *": ["pranera_knit.machine_status_email.send_morning"],
+        "0 18 * * *": ["pranera_knit.machine_status_email.send_evening"],
+    },
+}

@@ -919,6 +919,10 @@ export const searchBatchStock = (itemCode, txt, { workOrder, purchaseOrder, from
 export const getWorkstationStatus = () =>
   call('pranera_knit.api.workstation_status.get_workstation_status').then(r => r.message || { machines: [] })
 
+// Machine Status email to the list in Machine Status Email Settings.
+export const sendMachineStatusEmail = () =>
+  call('pranera_knit.machine_status_email.send_now').then(r => r.message)
+
 // ── Operator Job Cards (operator-job-cards page) ──
 export const getOperatorJobCards = (fromDate, toDate) =>
   call('pranera_knit.api.operator_job_cards.get_operator_job_cards', { from_date: fromDate, to_date: toDate })

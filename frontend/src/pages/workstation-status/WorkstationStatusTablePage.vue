@@ -13,6 +13,9 @@
         <router-link to="/knit-app/workstation-status" class="tv-btn tv-btn--ghost">▦ Card view</router-link>
         <button class="tv-btn tv-btn--xls" :disabled="busy || !rows.length" @click="toExcel">⬇ Excel</button>
         <button class="tv-btn tv-btn--pdf" :disabled="busy || !rows.length" @click="toPdf">⬇ PDF</button>
+        <button v-if="scope === 'all'" class="tv-btn tv-btn--ghost" :disabled="emailing" @click="emailNow" title="Email the Machine Status report to the list in Machine Status Email Settings">
+          {{ emailing ? 'Sending…' : '✉ Email now' }}
+        </button>
         <button class="tv-refresh" :disabled="loading" @click="load" title="Refresh">
           <span v-if="loading" class="tv-spinner"></span><span v-else>↻</span>
         </button>
@@ -40,6 +43,7 @@
       </div>
 
       <div v-if="errorMsg" class="tv-err">⚠ {{ errorMsg }}</div>
+      <div v-if="emailMsg" class="tv-info" style="color:#166534;font-weight:600">✓ {{ emailMsg }}</div>
       <div v-else-if="loading && !machines.length" class="tv-loading"><span class="tv-spinner"></span> Loading machines…</div>
 
       <DataTable
@@ -77,7 +81,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import AppHeader from '@/components/AppHeader.vue'
 import DataTable from '@/components/DataTable.vue'
-import { getWorkstationStatus } from '@/api/frappe'
+import { getWorkstationStatus, sendMachineStatusEmail } from '@/api/frappe'
 import { exportExcel, exportPdf, formatCell, stamp } from '@/utils/tableExport'
 
 const REFRESH_MS = 2 * 60 * 1000
@@ -112,6 +116,7 @@ const MACHINE_COLUMNS = [
   { key: 'workstation', label: 'Machine', type: 'text', width: 14 },
   { key: 'machine_type', label: 'Machine Type', type: 'text', width: 14 },
   { key: 'state_label', label: 'Status', type: 'text', width: 14 },
+  { key: 'idle_days', label: 'Days Idle', type: 'int' },
   { key: 'work_order', label: 'Running WO', type: 'text', width: 20 },
   { key: 'item_code', label: 'Item Code', type: 'text', width: 22, pdf: false },
   { key: 'item_name', label: 'Item Name', type: 'text', width: 34 },
@@ -185,6 +190,8 @@ const machineRows = computed(() => machines.value.map(m => {
     upcoming_count: m.upcoming.length,
     next_wo: m.upcoming[0]?.work_order || '',
     unfinished_count: m.unfinished.length,
+    idle_days: m.state === 'running' ? null : m.idle_days,
+    last_roll: m.last_roll,
     stale: staleText(c),
     _search: [m.workstation, ...[c, ...m.also_running, ...m.upcoming].filter(Boolean)
       .flatMap(w => [w.work_order, w.item_code, w.item_name])].join(' ').toLowerCase(),
@@ -284,6 +291,25 @@ async function toPdf() {
     errorMsg.value = 'PDF export failed: ' + (e.message || e)
   } finally {
     busy.value = false
+  }
+}
+
+// ── Email (pranera_knit/machine_status_email.py) ──
+const emailing = ref(false)
+const emailMsg = ref('')
+async function emailNow() {
+  if (!confirm('Email the Machine Status report now to everyone on the list?')) return
+  emailing.value = true
+  errorMsg.value = ''
+  emailMsg.value = ''
+  try {
+    const res = await sendMachineStatusEmail()
+    emailMsg.value = `Sent to ${(res?.recipients || []).join(', ')}`
+    setTimeout(() => { emailMsg.value = '' }, 8000)
+  } catch (e) {
+    errorMsg.value = e.message || 'Could not send the email'
+  } finally {
+    emailing.value = false
   }
 }
 

@@ -85,7 +85,12 @@ def _iso(dt):
 @frappe.whitelist()
 def get_workstation_status():
     _check_page_access()
+    return build_status()
 
+
+def build_status():
+    """Status of every machine the session user may see (Administrator and
+    the scheduler: all of them). Used by the page and the status email."""
     restricted = is_restricted()
     jc_cond = job_card_condition(table="jc")
 
@@ -133,6 +138,7 @@ def get_workstation_status():
     dates = _production_dates(wo_names)
 
     now = now_datetime()
+    last_rolls = last_roll_by_machine([m.name for m in machines])
     out = []
     for m in machines:
         ws_wos = by_ws.get(m.name, {})
@@ -170,6 +176,8 @@ def get_workstation_status():
             "also_running": running[1:],
             "upcoming": upcoming,
             "unfinished": unfinished,
+            "last_roll": _iso(last_rolls.get(m.name)),
+            "idle_days": idle_days(last_rolls.get(m.name), now) if state != "running" else 0,
         })
 
     return {
@@ -181,6 +189,32 @@ def get_workstation_status():
         if restricted and OPERATOR_ROLE in frappe.get_roles() and not allowed_uoms() else True,
         "machines": out,
     }
+
+
+def last_roll_by_machine(names):
+    """{workstation: datetime of the last roll knitted on it} (via the
+    roll's Job Card, which carries the machine)."""
+    if not names:
+        return {}
+    return {r.workstation: r.last_roll for r in frappe.db.sql(
+        """
+        SELECT jc.workstation, MAX(COALESCE(r.end_time, r.start_time, r.datetime)) AS last_roll
+        FROM `tabRoll` r
+        JOIN `tabJob Card` jc ON jc.name = r.job_card
+        WHERE jc.workstation IN %(names)s
+        GROUP BY jc.workstation
+        """,
+        {"names": names},
+        as_dict=True,
+    )}
+
+
+def idle_days(last_roll, now=None):
+    """Whole days since the last roll (0 = knitted today); None = never knitted."""
+    if not last_roll:
+        return None
+    now = now or now_datetime()
+    return max((now.date() - get_datetime(last_roll).date()).days, 0)
 
 
 def _work_orders(names):
