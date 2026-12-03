@@ -105,7 +105,13 @@ def _spare_condition(alias=""):
 
 
 def _kind(item_code):
-    return "Sinker" if "/SINKER/" in item_code else "Needle"
+    # Item codes look like "SPARES/KNIT MAC SINKER/002": "SINKER" follows a
+    # space, not a slash, so match the word before the last "/" instead of
+    # "/SINKER/" (which never matched and made every sinker a needle).
+    return "Sinker" if _SINKER_RE.search(item_code or "") else "Needle"
+
+
+_SINKER_RE = re.compile(r"\bSINKER\s*/", re.IGNORECASE)
 
 
 def _has_custom_field(dt, fieldname):

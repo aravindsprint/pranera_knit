@@ -274,7 +274,13 @@ function onSection(r) {
   const kind = r.section === 'Sinker' ? 'Sinker' : 'Needle'
   if (r.item_code && kindOf(r.item_code) !== kind) r.item_code = ''
 }
-function kindOf(code) { return String(code).includes('/SINKER/') ? 'Sinker' : 'Needle' }
+// Codes look like "SPARES/KNIT MAC SINKER/002" ("SINKER" follows a space,
+// not a slash). Prefer the kind the server sent for the item.
+function kindOf(code) {
+  const known = spareItems.value.find(i => i.item_code === code)?.kind
+  if (known) return known
+  return /\bSINKER\s*\//i.test(String(code)) ? 'Sinker' : 'Needle'
+}
 function itemsFor(section) {
   const kind = section === 'Sinker' ? 'Sinker' : 'Needle'
   return spareItems.value.filter(i => i.kind === kind)
