@@ -229,7 +229,8 @@ def on_update(doc, method=None):
 
     settings = get_settings()
     who = get_fullname(doc.created_by or frappe.session.user)
-    source = f"WO {doc.work_order}" if doc.work_order else f"PO {doc.purchase_order}"
+    from pranera_knit.outward_request_events import source_of
+    source = " ".join(source_of(doc))
     reason = (doc.get("approval_reason") or "").replace("\n", "; ")
     send(settings.approvers, "Outward Request approval needed",
          f"{who}: {doc.name} → {doc.to_building} ({source}) for "
