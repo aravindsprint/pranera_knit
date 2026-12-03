@@ -148,7 +148,7 @@
         <div v-for="(o, i) in form.outwardRequests" :key="o.name" class="or-row">
           <div class="or-row__main">
             <div class="or-row__name">{{ o.name }} <span class="pill" :class="docStatusClass(o.request_status)">{{ o.request_status }}</span></div>
-            <div class="or-row__sub">To {{ o.to_building }} · {{ o.work_order ? 'WO ' + o.work_order : 'PO ' + o.purchase_order }} · {{ o.item_count }} item{{ o.item_count === 1 ? '' : 's' }}</div>
+            <div class="or-row__sub">To {{ o.to_building }} · {{ o.work_order ? 'WO ' + o.work_order : o.purchase_order ? 'PO ' + o.purchase_order : 'Batch ' + o.batch }} · {{ o.item_count }} item{{ o.item_count === 1 ? '' : 's' }}</div>
           </div>
           <button class="btn-remove" title="Remove" @click="form.outwardRequests.splice(i, 1)"><i class="pi pi-times"></i></button>
         </div>
@@ -166,7 +166,7 @@
             <i class="pi pi-plus-circle"></i>
             <span class="or-result__main">
               <span><strong>{{ o.name }}</strong> → {{ o.to_building }}</span>
-              <small>{{ o.work_order || o.purchase_order }} · {{ o.status || o.request_status }}</small>
+              <small>{{ o.work_order || o.purchase_order || o.batch }} · {{ o.status || o.request_status }}</small>
             </span>
           </button>
         </div>

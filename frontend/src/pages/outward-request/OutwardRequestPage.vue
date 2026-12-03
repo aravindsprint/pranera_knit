@@ -54,7 +54,7 @@
         </div>
         <input
           v-model="store.listSearch" class="form-input" style="margin-top:10px"
-          placeholder="Search request, From / To building, WO or PO..." @input="onListSearch"
+          placeholder="Search request, From / To building, WO, PO or batch..." @input="onListSearch"
         />
       </div>
 
@@ -82,7 +82,7 @@
           {{ r.to_building }}
         </div>
         <div class="req-card__meta">
-          <span>{{ r.work_order ? 'WO' : 'PO' }} · {{ r.work_order || r.purchase_order }}</span>
+          <span>{{ sourceLabel(r) }} · {{ r.work_order || r.purchase_order || r.batch }}</span>
           <span>{{ fmtDate(r.date) }}</span>
         </div>
         <div v-if="r.age_days > 0" class="req-card__age" :class="{ 'req-card__age--late': r.age_days > OVERDUE_DAYS }">
@@ -309,7 +309,7 @@
         <label class="form-label" style="margin-top:14px">Fetch Items From <span class="req">*</span></label>
         <div class="segmented">
           <button
-            v-for="t in ['Work Order', 'Purchase Order']" :key="t" class="segmented__btn"
+            v-for="t in SOURCE_TYPES" :key="t" class="segmented__btn"
             :class="{ 'segmented__btn--active': store.sourceType === t }"
             :disabled="!store.isEditable" @click="changeSource(t)"
           >{{ t }}</button>
@@ -324,6 +324,17 @@
             />
             <datalist id="or-wo-list">
               <option v-for="wo in store.workOrders" :key="wo.name" :value="wo.name">{{ wo.production_item }}{{ wo.outward_request && wo.outward_request !== store.name ? ` · has ${wo.outward_request}` : '' }}</option>
+            </datalist>
+          </template>
+          <template v-else-if="store.sourceType === 'Batch'">
+            <input
+              v-model="store.batchNo" list="or-batch-list" class="form-input"
+              placeholder="Search batch or item..." :disabled="!store.isEditable"
+              @focus="!store.sourceBatches.length && store.searchBatches('')"
+              @input="onDocInput($event, 'batch')"
+            />
+            <datalist id="or-batch-list">
+              <option v-for="b in store.sourceBatches" :key="b.name" :value="b.name">{{ b.item_name || b.item }} · {{ fmtQty(b.qty_in_building) }} {{ b.stock_uom }}{{ store.fromBuilding ? ' in ' + store.fromBuilding : '' }}</option>
             </datalist>
           </template>
           <template v-else>
@@ -347,6 +358,7 @@
         <div class="hint-text">
           <i class="pi pi-info-circle"></i>
           <span v-if="store.sourceType === 'Work Order'">Items come from the Work Order's Required Items. Pick a batch + warehouse per row (only the Work Order's project batches with stock in the From building are listed). One Outward Request per Work Order.</span>
+          <span v-else-if="store.sourceType === 'Batch'">Items are this batch's free stock in the From building — one row per warehouse, qty = what isn't already reserved by other requests. Lower a qty or remove a row to send only part of it. The Roll Pick Assignment will be a "From Batch" pick of this batch only.</span>
           <span v-else>Items come from the Raw Materials Supplied table of the submitted Subcontracting Receipt(s) for this PO, merged by item + batch. If there's no submitted receipt yet (Draft PO is fine), they come from the finished good's BOM Raw Materials — pick a batch + warehouse per row.</span>
         </div>
         <div v-if="store.existingRequest" class="exists-box">
@@ -390,6 +402,7 @@
               :item-code="row.item_code" :disabled="!store.isEditable"
               :work-order="store.sourceType === 'Work Order' ? store.workOrder : ''"
               :purchase-order="store.sourceType === 'Purchase Order' ? store.purchaseOrder : ''"
+              :source-batch="store.sourceType === 'Batch' ? store.batchNo : ''"
               :from-building="store.fromBuilding" :exclude-request="store.name"
               class="item-row__batch" placeholder="Select batch…"
               @pick="o => store.onBatchPicked(row, o)"
@@ -420,7 +433,7 @@
               </div>
               <div v-if="row.stock_info.reservations.length" class="stock-res-list">
                 <span v-for="r in row.stock_info.reservations" :key="r.outward_request" class="res-chip" :title="`${r.request_status} · to ${r.to_building}`">
-                  {{ r.outward_request }} · {{ r.work_order || r.purchase_order }} · {{ fmtQty(r.qty) }}
+                  {{ r.outward_request }} · {{ r.work_order || r.purchase_order || r.request_batch }} · {{ fmtQty(r.qty) }}
                 </span>
               </div>
               <div v-if="row.stock_info.unallocated_qty > 0" class="stock-note">
@@ -450,6 +463,10 @@
         <div v-if="store.badWarehouseRows.length" class="hint-text hint-text--error" style="margin:0 0 10px">
           <i class="pi pi-exclamation-triangle"></i>
           <span>Only NAP warehouses can be used — re-pick the batch for {{ store.badWarehouseRows.map(r => r.item_code).join(', ') }}.</span>
+        </div>
+        <div v-if="store.foreignBatchRows.length" class="hint-text hint-text--error" style="margin:0 0 10px">
+          <i class="pi pi-exclamation-triangle"></i>
+          <span>A Batch request can only send batch {{ store.batchNo }} — re-pick it on every row (or tap Fetch again).</span>
         </div>
         <div v-if="store.qtyMismatches.length" class="hint-text hint-text--error" style="margin:0 0 10px">
           <i class="pi pi-exclamation-triangle"></i>
@@ -512,8 +529,8 @@
           <template v-if="store.pickPlan.pick_type === 'To Subcontracting Order' || store.pickPlan.batch_items.length">
             <label class="form-label" :style="store.pickPlan.pick_type === 'To Subcontracting Order' ? 'margin-top:14px' : ''">Batches to pick</label>
             <div class="plan-rows">
-              <div v-for="b in store.pickPlan.batch_items" :key="b.batch" class="plan-row">
-                <span class="plan-row__main">{{ b.batch }}<small>{{ b.item_code }}</small></span>
+              <div v-for="b in store.pickPlan.batch_items" :key="`${b.batch}|${b.warehouse}`" class="plan-row">
+                <span class="plan-row__main">{{ b.batch }}<small>{{ b.item_code }}<template v-if="b.warehouse"> · <i class="pi pi-map-marker" style="font-size:10px"></i> {{ b.warehouse }}</template></small></span>
                 <span class="plan-row__qty">{{ fmtQty(b.qty) }} {{ b.stock_uom }}</span>
               </div>
             </div>
@@ -545,6 +562,11 @@
               </span>
             </div>
           </template>
+
+          <div v-if="store.pickPlan.pick_type === 'From Batch'" class="hint-text">
+            <i class="pi pi-info-circle"></i>
+            <span>From Batch pick — there's no linked order, so choose the Target Warehouse the material moves to.</span>
+          </div>
 
           <div class="row-2 row-2--even" style="margin-top:14px">
             <div>
@@ -612,6 +634,8 @@ function isFirstRowOfItem(i) {
 }
 
 const OVERDUE_DAYS = 2
+const SOURCE_TYPES = ['Work Order', 'Purchase Order', 'Batch']
+function sourceLabel(r) { return r.work_order ? 'WO' : r.purchase_order ? 'PO' : 'Batch' }
 const showLines = ref(false)
 const STEPS = ['Roll Pick Assigned', 'Picked', 'Completed']
 const approvalRemarks = ref('')
@@ -745,6 +769,12 @@ function onListSearch() {
 }
 
 function onFromChange(b) {
+  if (store.sourceType === 'Batch') {
+    if ((b || '') !== (store.fromBuilding || '') && (store.items.length || store.batchNo) &&
+        !window.confirm('Changing From clears the batch and its rows. Continue?')) return
+    store.setFromBuilding(b)
+    return
+  }
   if (b !== store.fromBuilding && store.items.some(r => r.building && r.building !== b) &&
       !window.confirm('Rows with a batch from another building will be cleared. Continue?')) return
   store.setFromBuilding(b)
@@ -762,14 +792,16 @@ let docTimer = null
 function onDocInput(e, kind) {
   const txt = e.target.value
   if (store.fetchedFor && store.fetchedFor !== txt) store.clearItems()
-  const list = kind === 'wo' ? store.workOrders : store.purchaseOrders
+  const list = { wo: store.workOrders, po: store.purchaseOrders, batch: store.sourceBatches }[kind]
   if (txt && list.some(d => d.name === txt)) {
     store.fetchItems()
     return
   }
   clearTimeout(docTimer)
   docTimer = setTimeout(() => {
-    kind === 'wo' ? store.searchWorkOrders(txt) : store.searchPurchaseOrders(txt)
+    if (kind === 'wo') store.searchWorkOrders(txt)
+    else if (kind === 'po') store.searchPurchaseOrders(txt)
+    else store.searchBatches(txt)
   }, 250)
 }
 

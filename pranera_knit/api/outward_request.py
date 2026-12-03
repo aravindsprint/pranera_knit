@@ -37,6 +37,14 @@ Item fetching (get_outward_request_items):
       already has one returns `existing_request` (and no items), and the
       save is refused (outward_request_events.validate_one_request_per_work_order).
 
+  Batch → the batch's own stock in the From building (_items_from_batch):
+      one row per warehouse holding it, qty ← that warehouse's FREE qty
+      (stock − what other open requests reserve there), batch + warehouse
+      pre-filled, item_code / stock_uom from the Batch. Every row must stay
+      that batch (outward_request_events._validate_batch_rows); qty can be
+      lowered or a warehouse row removed to send only part of it. The Roll
+      Pick Assignment raised from it is a "From Batch" pick of that batch.
+
 From / warehouse / reservations:
 
   Each request has a From building (from_building, defaults to
@@ -73,7 +81,7 @@ QTY_EPSILON = 0.001
 BATCH_OPTION_LIMIT = 60
 
 LIST_FIELDS = [
-    "name", "date", "from_building", "to_building", "work_order", "purchase_order",
+    "name", "date", "from_building", "to_building", "work_order", "purchase_order", "batch",
     "created_by", "created_on", "status", "request_status", "modified",
     "same_day_approval",
 ]
@@ -82,10 +90,14 @@ LIST_FIELDS = [
 # ── Fetch items ───────────────────────────────────────────────────────────
 
 @frappe.whitelist()
-def get_outward_request_items(work_order=None, purchase_order=None, from_building=None, name=None):
-    if bool(work_order) == bool(purchase_order):
-        frappe.throw(_("Pass either a Work Order or a Purchase Order"))
+def get_outward_request_items(work_order=None, purchase_order=None, from_building=None, name=None,
+                              batch=None):
+    if sum(1 for v in (work_order, purchase_order, batch) if v) != 1:
+        frappe.throw(_("Pass exactly one of Work Order, Purchase Order or Batch"))
 
+    if batch:
+        # Rows already carry batch + warehouse + stock info.
+        return _items_from_batch(batch, from_building, exclude_request=name)
     if work_order:
         existing = existing_request_for_work_order(work_order, exclude=name)
         if existing:
@@ -235,6 +247,41 @@ def _items_from_work_order(work_order):
     return {"source": "Work Order", "receipts": [], "items": _rows(merged)}
 
 
+def _items_from_batch(batch, from_building=None, exclude_request=None):
+    """One row per warehouse of the From building holding this batch, qty =
+    its free qty there (stock − other open requests' reservations). Fully
+    reserved warehouses are left out."""
+    b = frappe.db.get_value("Batch", batch, ["name", "item", "stock_uom", "disabled"], as_dict=True)
+    if not b:
+        frappe.throw(_("Batch {0} not found").format(batch))
+    if b.disabled:
+        frappe.throw(_("Batch {0} is disabled").format(batch))
+    stock_uom = b.stock_uom or frappe.db.get_value("Item", b.item, "stock_uom") or ""
+
+    balances = [
+        x for x in _batch_balances([batch], from_building=from_building)
+        if is_allowed_warehouse(x.warehouse, from_building)
+    ]
+    reservations = _reservations([batch], exclude_request).get(batch, [])
+    rows = []
+    for x in sorted(balances, key=lambda x: -x.qty):
+        info = _stock_info(batch, x.warehouse, x.qty, reservations)
+        if info["available_qty"] <= QTY_EPSILON:
+            continue
+        rows.append({
+            "item_code": b.item, "batch": batch, "warehouse": x.warehouse,
+            "building": x.building, "stock_uom": stock_uom,
+            "qty": info["available_qty"], "stock_info": info,
+        })
+    if not rows:
+        where = _("in {0}'s warehouses").format(from_building) if from_building else _("in NAP warehouses")
+        if balances:
+            frappe.throw(_("Batch {0}'s stock {1} is already fully reserved by other Outward Requests")
+                         .format(batch, where))
+        frappe.throw(_("Batch {0} has no stock {1}").format(batch, where))
+    return {"source": "Batch", "receipts": [], "items": rows}
+
+
 def _merge(merged, item_code, batch, stock_uom, qty):
     key = (item_code, batch or "", stock_uom or "")
     if key in merged:
@@ -325,7 +372,8 @@ def _reservations(batches, exclude_request=None):
         f"""
         SELECT i.batch, IFNULL(i.warehouse, '') AS warehouse,
                i.qty, i.stock_uom, o.name AS outward_request, o.work_order,
-               o.purchase_order, o.request_status, o.to_building, o.date
+               o.purchase_order, o.batch AS request_batch, o.request_status,
+               o.to_building, o.date
         FROM `tabOutward Request Item` i
         JOIN `tabOutward Request` o ON o.name = i.parent
         WHERE i.parenttype = 'Outward Request'
@@ -363,7 +411,8 @@ def _stock_info(batch, warehouse, stock_qty, reservations):
 def _reservation_dict(r):
     return {
         "outward_request": r.outward_request, "work_order": r.work_order or "",
-        "purchase_order": r.purchase_order or "", "qty": r.qty,
+        "purchase_order": r.purchase_order or "", "request_batch": r.request_batch or "",
+        "qty": r.qty,
         "request_status": r.request_status or "Pending", "to_building": r.to_building or "",
         "date": r.date,
     }
@@ -394,7 +443,7 @@ def _attach_stock_info(rows, exclude_request=None):
 
 @frappe.whitelist()
 def save_outward_request(date=None, to_building=None, work_order=None, purchase_order=None,
-                         items=None, name=None, from_building=None):
+                         items=None, name=None, from_building=None, batch=None):
     """Create (no name) or update (name, only while Pending) a request.
     validate_outward_request in outward_request_events.py enforces the
     rules either way, so this stays a thin wrapper."""
@@ -411,6 +460,7 @@ def save_outward_request(date=None, to_building=None, work_order=None, purchase_
     doc.to_building = to_building
     doc.work_order = work_order or None
     doc.purchase_order = purchase_order or None
+    doc.batch = batch or None
     doc.set("items", [])
     for r in items:
         doc.append("items", {
@@ -520,7 +570,7 @@ def _txt_or_filters(txt):
         return None
     like = f"%{txt}%"
     return [[f, "like", like] for f in
-            ("name", "to_building", "from_building", "work_order", "purchase_order")]
+            ("name", "to_building", "from_building", "work_order", "purchase_order", "batch")]
 
 
 def _list_filters(from_building=None, to_building=None, view=None, stage=None, overdue=None,
@@ -653,6 +703,39 @@ def search_purchase_orders(txt=None):
     )
 
 
+@frappe.whitelist()
+def search_batches_for_outward(txt=None, from_building=None):
+    """Source picker for a "Batch" request: enabled batches with stock
+    (Batch.batch_qty, ERPNext's running total), each with its item and the
+    qty sitting in the From building's warehouses — batches with none there
+    are left out, since the request couldn't take anything from them."""
+    frappe.has_permission("Batch", "read", throw=True)
+    conditions, values = ["b.disabled = 0", "b.batch_qty > %(eps)s"], {"eps": QTY_EPSILON}
+    if txt:
+        conditions.append("(b.name LIKE %(txt)s OR b.item LIKE %(txt)s)")
+        values["txt"] = f"%{txt}%"
+    rows = frappe.db.sql(
+        f"""SELECT b.name, b.item, i.item_name, b.batch_qty, b.stock_uom
+        FROM `tabBatch` b LEFT JOIN `tabItem` i ON i.name = b.item
+        WHERE {" AND ".join(conditions)}
+        ORDER BY b.creation DESC LIMIT 100""",
+        values, as_dict=True,
+    )
+    if not rows:
+        return []
+    here = {}
+    for x in _batch_balances([r.name for r in rows], from_building=from_building):
+        if is_allowed_warehouse(x.warehouse, from_building):
+            here[x.batch] = round(here.get(x.batch, 0.0) + x.qty, 3)
+    out = []
+    for r in rows:
+        if here.get(r.name, 0) <= QTY_EPSILON:
+            continue
+        r["qty_in_building"] = here[r.name]
+        out.append(r)
+    return out[:30]
+
+
 # ── Roll Pick Assignment from a request ───────────────────────────────────
 #
 # Work Order request → "To Work Order". When rows carry batches, those
@@ -672,6 +755,10 @@ def search_purchase_orders(txt=None):
 #   and scans restricted to those batches. Rows without a batch (labels,
 #   buttons, cartons…) aren't rolls and can't be scanned, so they're left
 #   out and reported back as `excluded`.
+#
+# Batch request → "From Batch": the request's rows (all that batch, one
+#   per warehouse) become batch_items — per-UOM ±3% target, scans limited
+#   to that batch. Target Warehouse is picked on the form.
 
 def _assignment_plan(doc):
     plan = {"outward_request": doc.name, "excluded": [], "batch_items": [], "uom_totals": {}}
@@ -698,6 +785,26 @@ def _assignment_plan(doc):
                            "item_code": r.item_code, "qty": flt(r.qty), "stock_uom": r.stock_uom}
     row_warehouses = {b["warehouse"] for b in merged.values()}
     single_wh = next(iter(row_warehouses)) if len(row_warehouses) == 1 else None
+
+    if doc.get("batch"):
+        # Batch request → "From Batch", exactly like the Create Pick Order
+        # page's From Batch: batch_items are mandatory (one per warehouse
+        # row), scans are limited to this batch, ±3% per UOM. There's no
+        # linked order to default a Target Warehouse from — it's chosen on
+        # the form.
+        plan.update({
+            "pick_type": "From Batch",
+            "document_name": doc.batch,
+            "project": _batch_project(doc.batch),
+            "batch_items": list(merged.values()),
+            "pick_qty": round(sum(b["qty"] for b in merged.values()), 3),
+            "excluded": excluded,
+            "subcontracting_orders": [],
+            "default_source_warehouse": single_wh,
+            "default_target_warehouse": None,
+            "non_kgs": {},
+        })
+        return plan
 
     if doc.work_order:
         wo = frappe.db.get_value("Work Order", doc.work_order,
@@ -790,7 +897,11 @@ def create_roll_pick_assignment(name, source_warehouse, target_warehouse, assign
         outward_request=name,
     )
 
-    if plan["pick_type"] == "To Work Order" and plan["batch_items"]:
+    if plan["pick_type"] == "From Batch":
+        if not plan["batch_items"]:
+            frappe.throw(_("This request has no batch rows to roll-pick"))
+        args.update(batch_items=_batch_rows(plan))
+    elif plan["pick_type"] == "To Work Order" and plan["batch_items"]:
         args.update(
             document_name=plan["document_name"],
             batch_items=_batch_rows(plan),
@@ -819,6 +930,21 @@ def create_roll_pick_assignment(name, source_warehouse, target_warehouse, assign
 
     result = create_pick_order(**args)
     return {"name": result.get("name"), "outward_request": get_outward_request(name)}
+
+
+def _batch_project(batch):
+    """Project for a From Batch pick: Batch.custom_project when set, else
+    the "<project>/…" or "<project>-<n>/…" prefix of the batch name when
+    that's a real Project (see search_batches). None if neither."""
+    if frappe.get_meta("Batch").has_field("custom_project"):
+        project = frappe.db.get_value("Batch", batch, "custom_project")
+        if project:
+            return project
+    head = (batch or "").split("/", 1)[0]
+    for candidate in (head, head.rsplit("-", 1)[0]):
+        if candidate and frappe.db.exists("Project", candidate):
+            return candidate
+    return None
 
 
 def _batch_rows(plan):
@@ -899,18 +1025,22 @@ def search_batches(item_code, txt=None, work_order=None, purchase_order=None):
 
 @frappe.whitelist()
 def search_batch_stock(item_code, txt=None, work_order=None, purchase_order=None,
-                       from_building=None, exclude_request=None):
+                       from_building=None, exclude_request=None, batch=None):
     """Batch dropdown on an item row: one option per (batch, warehouse)
     holding stock of this item — only enabled batches of the source
     document's project(s), only warehouses of the From building (NAP% when no From is set) — with the
-    stock / reserved / available numbers described at the top."""
+    stock / reserved / available numbers described at the top. On a Batch
+    request (batch=…) only that batch's warehouses are listed."""
     if not item_code:
         return []
     frappe.has_permission("Batch", "read", throw=True)
 
     has_project_field = frappe.get_meta("Batch").has_field("custom_project")
     conditions, values = ["item = %(item)s", "disabled = 0"], {"item": item_code}
-    projects = _source_projects(work_order, purchase_order)
+    if batch:
+        conditions.append("name = %(batch)s")
+        values["batch"] = batch
+    projects = [] if batch else _source_projects(work_order, purchase_order)
     if projects:
         # Batch.custom_project isn't filled on this site, so a batch belongs
         # to a project when its name starts with "<project>/" or

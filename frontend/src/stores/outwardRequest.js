@@ -5,7 +5,7 @@ import {
   getBuildings, searchWorkOrdersForOutward, searchPurchaseOrdersForOutward,
   getOutwardPickDefaults, createOutwardRollPickAssignment, syncWarehouses, searchAssignableUsers,
   getOutwardRequestConfig, approveOutwardSameDay, rejectOutwardSameDay, getOutwardDayKgs,
-  getOutwardSummary,
+  getOutwardSummary, searchBatchesForOutward,
 } from '@/api/frappe'
 
 function todayISO() {
@@ -55,9 +55,10 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
   const defaultFromBuilding = () => config.value?.default_from_building || DEFAULT_FROM_BUILDING
   const fromBuilding = ref(DEFAULT_FROM_BUILDING)
   const toBuilding = ref('')
-  const sourceType = ref('Work Order')   // 'Work Order' | 'Purchase Order'
+  const sourceType = ref('Work Order')   // 'Work Order' | 'Purchase Order' | 'Batch'
   const workOrder = ref('')
   const purchaseOrder = ref('')
+  const batchNo = ref('')           // "Batch" source: the batch whose stock is sent
   const items = ref([])
   const receipts = ref([])          // Subcontracting Receipts the PO items came from
   const meta = ref(null)            // created_by_name, created_on, status, request_status, assignments
@@ -73,6 +74,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
   const buildings = ref([])
   const workOrders = ref([])
   const purchaseOrders = ref([])
+  const sourceBatches = ref([])     // "Batch" source picker (stock in the From building)
 
   const fetching = ref(false)
   const saving = ref(false)
@@ -131,8 +133,12 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     (config.value?.approvers || []).map(a => a.full_name || a.user).join(', ')
   )
 
-  const documentName = computed(() =>
-    sourceType.value === 'Work Order' ? workOrder.value : purchaseOrder.value
+  const documentName = computed(() => ({
+    'Work Order': workOrder.value, 'Purchase Order': purchaseOrder.value, Batch: batchNo.value,
+  })[sourceType.value] || '')
+  // Batch requests: every row must be the request's batch (one per warehouse).
+  const foreignBatchRows = computed(() =>
+    sourceType.value === 'Batch' ? items.value.filter(r => r.batch !== batchNo.value) : []
   )
   const isEditable = computed(() => !meta.value || meta.value.request_status === 'Pending')
   const totalsByUom = computed(() => {
@@ -198,7 +204,8 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     !sameBuilding.value && !!documentName.value && !existingRequest.value &&
     items.value.length > 0 &&
     items.value.every(r => r.item_code && Number(r.qty) > 0 && (!r.batch || r.warehouse)) &&
-    !overAllocated.value.length && !badWarehouseRows.value.length && !qtyMismatches.value.length
+    !overAllocated.value.length && !badWarehouseRows.value.length && !qtyMismatches.value.length &&
+    !foreignBatchRows.value.length
   )
   const buildingOptions = computed(() =>
     buildings.value.map(b => ({
@@ -267,13 +274,18 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
   async function searchPurchaseOrders(txt) {
     try { purchaseOrders.value = await searchPurchaseOrdersForOutward(txt) } catch { /* keep last list */ }
   }
+  async function searchBatches(txt) {
+    try { sourceBatches.value = await searchBatchesForOutward(txt, fromBuilding.value) } catch { /* keep last list */ }
+  }
 
   function setSourceType(type) {
     if (sourceType.value === type) return
     sourceType.value = type
     workOrder.value = ''
     purchaseOrder.value = ''
+    batchNo.value = ''
     clearItems()
+    if (type === 'Batch') searchBatches('')
   }
 
   function clearItems() {
@@ -287,7 +299,13 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
   // A row's batch must sit in a warehouse of the From building, so changing
   // From clears picks that are now in another building.
   function setFromBuilding(b) {
+    const changed = (fromBuilding.value || '') !== (b || '')
     fromBuilding.value = b || ''
+    // A Batch request's rows are that batch's stock in From — re-fetch.
+    if (sourceType.value === 'Batch') {
+      if (changed) { batchNo.value = ''; clearItems(); searchBatches('') }
+      return
+    }
     if (!b) return
     for (const r of items.value) {
       if (r.warehouse && r.building && r.building !== b) {
@@ -312,9 +330,11 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     error.value = ''
     try {
       const res = await getOutwardRequestItems({
-        ...(sourceType.value === 'Work Order'
-          ? { workOrder: workOrder.value }
-          : { purchaseOrder: purchaseOrder.value }),
+        ...({
+          'Work Order': { workOrder: workOrder.value },
+          'Purchase Order': { purchaseOrder: purchaseOrder.value },
+          Batch: { batch: batchNo.value },
+        })[sourceType.value],
         fromBuilding: fromBuilding.value, name: name.value,
       })
       items.value = (res.items || []).map(r => ({ ...r, stock_info: r.stock_info || null, _key: nextKey() }))
@@ -351,6 +371,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
         to_building: toBuilding.value,
         work_order: sourceType.value === 'Work Order' ? workOrder.value : undefined,
         purchase_order: sourceType.value === 'Purchase Order' ? purchaseOrder.value : undefined,
+        batch: sourceType.value === 'Batch' ? batchNo.value : undefined,
         items: items.value.map(r => ({
           item_code: r.item_code, batch: r.batch || null, warehouse: r.warehouse || null,
           qty: Number(r.qty), stock_uom: r.stock_uom
@@ -384,10 +405,11 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     originalDate.value = doc.date
     fromBuilding.value = doc.from_building || ''
     toBuilding.value = doc.to_building
-    sourceType.value = doc.purchase_order ? 'Purchase Order' : 'Work Order'
+    sourceType.value = doc.batch ? 'Batch' : doc.purchase_order ? 'Purchase Order' : 'Work Order'
     workOrder.value = doc.work_order || ''
     purchaseOrder.value = doc.purchase_order || ''
-    fetchedFor.value = doc.purchase_order || doc.work_order || ''
+    batchNo.value = doc.batch || ''
+    fetchedFor.value = doc.batch || doc.purchase_order || doc.work_order || ''
     existingRequest.value = ''
     requiredQtyByItem.value = doc.required_qty_by_item || {}
     items.value = (doc.items || []).map(r => ({
@@ -442,6 +464,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     sourceType.value = 'Work Order'
     workOrder.value = ''
     purchaseOrder.value = ''
+    batchNo.value = ''
     meta.value = null
     error.value = ''
     pickPlan.value = null
@@ -465,6 +488,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     const f = pickForm.value, p = pickPlan.value
     if (!p || !f.sourceWarehouse || !f.targetWarehouse || !f.assignedTo) return false
     if (p.pick_type === 'To Work Order') return p.batch_items.length > 0 || Number(f.pickQty) > 0
+    if (p.pick_type === 'From Batch') return p.batch_items.length > 0
     return !!f.subcontractingOrder && p.batch_items.length > 0
   })
 
@@ -537,8 +561,8 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     pickPlan, pickForm, warehouses, users, creatingPick, pickError, canCreatePick, pickFormValid,
     startPick, onSubcontractingOrderChange, searchUsers, createPick, cancelPick,
     requests, listFrom, listTo, listView, listSub, listSearch, loadingList, summary,
-    name, date, fromBuilding, toBuilding, sourceType, workOrder, purchaseOrder, items, receipts, meta,
-    buildings, workOrders, purchaseOrders, buildingOptions,
+    name, date, fromBuilding, toBuilding, sourceType, workOrder, purchaseOrder, batchNo, items, receipts, meta,
+    buildings, workOrders, purchaseOrders, sourceBatches, buildingOptions, foreignBatchRows,
     fetching, saving, error, fetchedFor,
     documentName, isEditable, totalsByUom, canSave, existingRequest, sameBuilding,
     rowAllocation, overAllocated, setFromBuilding, onBatchPicked,
@@ -546,7 +570,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     config, afterCutoff, minDate, defaultDate, dateInPast, needsApproval, isApprover, approverNames,
     isLate, lateNeedsApproval, dailyKgsLimit, dayBookedKgs, myKgs, dayTotalKgs, overLimit, loadDayKgs,
     deciding, decideApproval, loadConfig,
-    loadList, loadLookups, searchWorkOrders, searchPurchaseOrders,
+    loadList, loadLookups, searchWorkOrders, searchPurchaseOrders, searchBatches,
     setSourceType, clearItems, fetchItems, removeItem, duplicateItem, save, open, reset,
   }
 })
