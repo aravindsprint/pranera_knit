@@ -315,12 +315,15 @@ export async function updateDoc(doctype, name, doc) {
 }
 
 // ── Domain helpers ────────────────────────────────────────────────────────
-export const getEmployeeDetails = (username) =>
-  getList('Employee', {
-    filters: [['Employee', 'user_id', '=', username]],
-    fields: ['*'],
-    limit: 1
-  })
+// The signed-in user's own Employee record, via a server method. Reading it
+// through /api/resource/Employee needed read permission on all Employees,
+// which operators don't have (PermissionError traceback on login). The
+// server always uses the session user, so `username` is ignored.
+export async function getEmployeeDetails(_username) {
+  const resp = await call('knit_get_my_employee', {})
+  const rows = resp?.message
+  return Array.isArray(rows) ? rows : (rows ? [rows] : [])
+}
 
 export const fetchJobCards = (username, designation, employeeId) => {
   const filters = [['Job Card', 'docstatus', '!=', 2]]
