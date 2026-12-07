@@ -685,7 +685,7 @@ export const createPickOrder = (payload) =>
 // '^[0-9]+$'), enforced server-side — nothing to duplicate here.
 
 export const getPOItems = (purchaseOrder) =>
-  call('knit_get_po_items', { purchase_order: purchaseOrder }).then(r => r.message || [])
+  call('pranera_knit.api.order_rolls.get_po_items', { purchase_order: purchaseOrder }).then(r => r.message || [])
 
 export const getSOItems = (subcontractingOrder) =>
   call('knit_get_so_items', { subcontracting_order: subcontractingOrder }).then(r => r.message || [])

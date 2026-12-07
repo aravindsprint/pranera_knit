@@ -26,11 +26,11 @@ is submitted; the rolls become scannable once it is:
       numbered from the same "next numeric roll_no" sequence the
       knit_create_po_so_roll / knit-create-roll Server Scripts use.
 
-Project: same as the old Server Scripts — the PO row's Material Request
-(a numbered sub-project such as 26PTIN1731-1), else its Project; the SCO
-row's Project for Subcontracting Orders. The Pick Order scan treats
-26PTIN1731-<n> as matching a Work Order on 26PTIN1731
-(pick_order._same_project).
+Project: the PO row's Project (e.g. 26PTIN1731); the PO row's Material
+Request (e.g. 26PTIN1731-1) is used only when the row has no Project and
+that name is also a real Project. For Subcontracting Orders, the SCO row's
+Project, else the SCO's. The Material Request name is not a Project, so
+saving it on the Roll's `project` Link fails with "Could not find Project".
 """
 import frappe
 from frappe import _
@@ -209,7 +209,13 @@ def _order_item(item_code, purchase_order=None, subcontracting_order=None):
         )
         if not row:
             frappe.throw(_("Item {0} is not on Purchase Order {1}").format(item_code, purchase_order))
-        return row.material_request or row.project or ""
+        if row.project:
+            return row.project
+        # Fallback only: a Material Request name is not a Project, and the
+        # Roll's `project` Link rejects it unless a Project of that name exists.
+        if row.material_request and frappe.db.exists("Project", row.material_request):
+            return row.material_request
+        return ""
     row = frappe.db.get_value(
         "Subcontracting Order Item", {"parent": subcontracting_order, "item_code": item_code},
         ["project"], as_dict=True,
@@ -304,3 +310,33 @@ def create_order_rolls(item_code, batch, rolls, purchase_order=None, subcontract
         created.append(roll.as_dict())
     frappe.db.commit()
     return created
+
+
+@frappe.whitelist()
+def get_po_items(purchase_order):
+    """Items on a Purchase Order for the Create Rolls page. Replaces the
+    knit_get_po_items Server Script, which returned the row's Material
+    Request (e.g. 26PTIN1736-1) as `project` — not a Project, so creating
+    the Roll failed with "Could not find Project". `project` is now the PO
+    row's Project; the Material Request is used only when the row has no
+    Project and a Project of that name exists."""
+    if not purchase_order:
+        frappe.throw(_("purchase_order is required"))
+    frappe.has_permission("Purchase Order", "read", purchase_order, throw=True)
+    rows = frappe.db.sql(
+        """
+        select poi.item_code, poi.item_name, poi.project, poi.material_request, poi.warehouse
+        from `tabPurchase Order Item` poi
+        where poi.parent = %s
+        order by poi.idx asc
+        """,
+        (purchase_order,), as_dict=True,
+    )
+    for r in rows:
+        if not r.project and r.material_request and frappe.db.exists("Project", r.material_request):
+            r.project = r.material_request
+        r.project = r.project or ""
+        r.update(frappe.db.get_value(
+            "Item", r.item_code, ["commercial_name", "color", "width", "stock_uom"], as_dict=True
+        ) or {})
+    return rows
