@@ -26,7 +26,7 @@ READ_ROLES = ("Manufacturing User", "Stock User")
 
 CHILD_FIELDS = [
     {"fieldname": "section", "label": "Section", "fieldtype": "Select",
-     "options": "Cylinder\nDial\nSinker", "default": "Cylinder", "reqd": 1, "in_list_view": 1,
+     "options": "Cylinder\nDial\nSinker\nBed", "default": "Cylinder", "reqd": 1, "in_list_view": 1,
      "columns": 1},
     {"fieldname": "track", "label": "Track", "fieldtype": "Int", "in_list_view": 1, "columns": 1,
      "description": "1–4 for needles; leave 0 for sinkers"},
