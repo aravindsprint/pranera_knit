@@ -38,6 +38,7 @@ PAGES = [
     ("stock", "Stock", "/knit-app/stock", "Production Data"),
     ("stock-entry", "Stock Entry", "/knit-app/stock-entry", "Production Data"),
     ("production-report", "Production Report", "/knit-app/production-report", "Reports"),
+    ("knitting-production", "Knitting Production", "/knit-app/knitting-production", "Reports"),
     ("process-loss", "Process Loss", "/knit-app/process-loss", "Reports"),
     ("dashboard", "Dashboard", "/knit-app/dashboard", "Analytics"),
     ("workstation-status", "Machine Status", "/knit-app/workstation-status", "Analytics"),

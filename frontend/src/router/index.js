@@ -53,6 +53,7 @@ const routes = [
   { path: '/knit-app/roll-wise-pick-order-execution', component: () => import('@/pages/roll-wise-pick-order-execution/RollWisePickOrderExecutionPage.vue') },
   { path: '/knit-app/production-roll-summary', component: () => import('@/pages/production-roll-summary/ProductionRollSummaryPage.vue') },
   { path: '/knit-app/production-report', component: () => import('@/pages/production-report/ProductionReportPage.vue') },
+  { path: '/knit-app/knitting-production', component: () => import('@/pages/knitting-production/KnittingProductionPage.vue') },
   { path: '/knit-app/process-loss', component: () => import('@/pages/process-loss/ProcessLossPage.vue') },
   { path: '/knit-app/no-access', component: () => import('@/pages/NoAccessPage.vue') }
 ]
