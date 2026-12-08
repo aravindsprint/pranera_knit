@@ -51,7 +51,7 @@
             </span>
           </div>
           <div v-if="o.reservations.length" class="bs-option__res">
-            {{ o.reservations.slice(0, 3).map(r => `${r.outward_request} (${r.work_order || r.purchase_order}) ${fmt(r.qty)}`).join(' · ') }}<template v-if="o.reservations.length > 3"> · +{{ o.reservations.length - 3 }} more</template>
+            {{ o.reservations.slice(0, 3).map(r => `${r.outward_request} (${r.work_order || r.purchase_order || r.request_batch}) ${fmt(r.qty)}`).join(' · ') }}<template v-if="o.reservations.length > 3"> · +{{ o.reservations.length - 3 }} more</template>
           </div>
           <div v-if="o.unallocated_qty > 0" class="bs-option__res bs-option__res--muted">
             +{{ fmt(o.unallocated_qty) }} reserved on this batch with no warehouse set
@@ -59,7 +59,7 @@
         </div>
         <div v-if="loadError" class="bs-empty bs-error"><i class="pi pi-exclamation-triangle"></i> Couldn't load batches: {{ loadError }}</div>
         <div v-else-if="!options.length" class="bs-empty">
-          No stock of this item<template v-if="workOrder || purchaseOrder"> in this {{ workOrder ? 'Work Order' : 'PO' }}'s project</template><template v-if="fromBuilding"> in {{ fromBuilding }}'s warehouses</template><template v-if="query"> matching "{{ query }}"</template>.
+          No <template v-if="sourceBatch">free stock of batch {{ sourceBatch }}</template><template v-else>stock of this item</template><template v-if="!sourceBatch && (workOrder || purchaseOrder)"> in this {{ workOrder ? 'Work Order' : 'PO' }}'s project</template><template v-if="fromBuilding"> in {{ fromBuilding }}'s warehouses</template><template v-if="query"> matching "{{ query }}"</template>.
         </div>
       </template>
     </div>
@@ -84,6 +84,8 @@ const props = defineProps({
   placeholder: { type: String, default: 'Select batch…' },
   workOrder: { type: String, default: '' },
   purchaseOrder: { type: String, default: '' },
+  // Batch request: only this batch's warehouses are listed.
+  sourceBatch: { type: String, default: '' },
   fromBuilding: { type: String, default: '' },
   excludeRequest: { type: String, default: '' },
 })
@@ -107,7 +109,7 @@ async function load(txt) {
   loadError.value = ''
   try {
     const rows = await searchBatchStock(props.itemCode, txt, {
-      workOrder: props.workOrder, purchaseOrder: props.purchaseOrder,
+      workOrder: props.workOrder, purchaseOrder: props.purchaseOrder, batch: props.sourceBatch,
       fromBuilding: props.fromBuilding, excludeRequest: props.excludeRequest,
     })
     if (mine !== seq) return

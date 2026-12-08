@@ -80,7 +80,7 @@ def _request_details(names):
     found = {
         r.name: r for r in frappe.get_all(
             "Outward Request", filters={"name": ["in", names]},
-            fields=["name", "date", "to_building", "work_order", "purchase_order",
+            fields=["name", "date", "to_building", "work_order", "purchase_order", "batch",
                     "status", "request_status"],
         )
     }
@@ -105,7 +105,8 @@ def search_outward_requests(txt=None, gate_entry=None):
     if txt:
         like = f"%{txt}%"
         or_filters = {"name": ["like", like], "to_building": ["like", like],
-                      "work_order": ["like", like], "purchase_order": ["like", like]}
+                      "work_order": ["like", like], "purchase_order": ["like", like],
+                      "batch": ["like", like]}
     rows = frappe.get_list(
         "Outward Request",
         filters={"name": ["not in", list(taken) or [""]]}, or_filters=or_filters,

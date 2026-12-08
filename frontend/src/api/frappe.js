@@ -759,9 +759,10 @@ const OR_API = 'pranera_knit.api.outward_request'
 
 // { source, receipts, items, existing_request } — existing_request is set
 // (and items empty) when the Work Order already has an Outward Request.
-export const getOutwardRequestItems = ({ workOrder, purchaseOrder, fromBuilding, name }) =>
+export const getOutwardRequestItems = ({ workOrder, purchaseOrder, batch, fromBuilding, name }) =>
   call(`${OR_API}.get_outward_request_items`, {
     work_order: workOrder || undefined, purchase_order: purchaseOrder || undefined,
+    batch: batch || undefined,
     from_building: fromBuilding || undefined, name: name || undefined,
   }).then(r => r.message)
 
@@ -819,6 +820,13 @@ export const searchWorkOrdersForOutward = (txt) =>
 
 export const searchPurchaseOrdersForOutward = (txt) =>
   call(`${OR_API}.search_purchase_orders`, { txt }).then(r => r.message || [])
+
+// "Batch" source: batches with stock in the From building's warehouses
+// ({ name, item, item_name, batch_qty, qty_in_building, stock_uom }).
+export const searchBatchesForOutward = (txt, fromBuilding) =>
+  call(`${OR_API}.search_batches_for_outward`, {
+    txt: txt || undefined, from_building: fromBuilding || undefined,
+  }).then(r => r.message || [])
 
 export const getOutwardPickDefaults = (name) =>
   call(`${OR_API}.get_pick_assignment_defaults`, { name }).then(r => r.message)
@@ -911,10 +919,11 @@ export const withdrawSpareIssue = (assetRepair) =>
 // Batch dropdown on an Outward Request row: one option per (batch, warehouse)
 // with stock_qty / reserved_qty / available_qty / unallocated_qty and the
 // reservations behind them.
-export const searchBatchStock = (itemCode, txt, { workOrder, purchaseOrder, fromBuilding, excludeRequest } = {}) =>
+export const searchBatchStock = (itemCode, txt, { workOrder, purchaseOrder, batch, fromBuilding, excludeRequest } = {}) =>
   call(`${OR_API}.search_batch_stock`, {
     item_code: itemCode, txt: txt || undefined,
     work_order: workOrder || undefined, purchase_order: purchaseOrder || undefined,
+    batch: batch || undefined,
     from_building: fromBuilding || undefined, exclude_request: excludeRequest || undefined,
   }).then(r => r.message || [])
 

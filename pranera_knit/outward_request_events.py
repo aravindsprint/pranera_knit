@@ -50,9 +50,24 @@ def is_allowed_warehouse(warehouse, from_building=None):
 
 # ── Outward Request itself ────────────────────────────────────────────────
 
+SOURCE_FIELDS = ("work_order", "purchase_order", "batch")
+
+
+def source_of(doc):
+    """(label, value) of the document a request's items came from — Work
+    Order, Purchase Order or Batch — for messages and list cards."""
+    if doc.get("work_order"):
+        return "WO", doc.work_order
+    if doc.get("purchase_order"):
+        return "PO", doc.purchase_order
+    if doc.get("batch"):
+        return "Batch", doc.batch
+    return "", ""
+
+
 def validate_outward_request(doc, method=None):
-    if bool(doc.work_order) == bool(doc.purchase_order):
-        frappe.throw(_("Set either a Work Order or a Purchase Order (exactly one)"))
+    if sum(1 for f in SOURCE_FIELDS if doc.get(f)) != 1:
+        frappe.throw(_("Set exactly one of Work Order, Purchase Order or Batch"))
 
     if not doc.get("items"):
         frappe.throw(_("Add at least one item"))
@@ -77,6 +92,7 @@ def validate_outward_request(doc, method=None):
     _validate_warehouse_prefix(doc)
     _validate_free_stock(doc)
     _validate_work_order_qty(doc)
+    _validate_batch_rows(doc)
 
     if doc.is_new():
         doc.created_by = doc.created_by or frappe.session.user
@@ -224,6 +240,25 @@ def _validate_work_order_qty(doc):
             .format(doc.work_order) + " " + "; ".join(mismatched),
             title=_("Qty doesn't match the Work Order"),
         )
+
+
+def _validate_batch_rows(doc):
+    """Batch requests: every row is that batch (one row per warehouse it's
+    taken from) — the Roll Pick Assignment is a "From Batch" pick that only
+    accepts rolls of this batch, so nothing else can be on the request."""
+    batch = doc.get("batch")
+    if not batch:
+        return
+    batch_item = frappe.db.get_value("Batch", batch, "item")
+    if not batch_item:
+        frappe.throw(_("Batch {0} not found").format(batch))
+    for row in doc.get("items") or []:
+        if row.batch != batch:
+            frappe.throw(_("Row {0}: a Batch request can only send Batch {1} (found {2})")
+                         .format(row.idx, batch, row.batch or _("no batch")))
+        if row.item_code != batch_item:
+            frappe.throw(_("Row {0}: Batch {1} belongs to item {2}, not {3}")
+                         .format(row.idx, batch, batch_item, row.item_code))
 
 
 def on_trash_outward_request(doc, method=None):

@@ -138,7 +138,8 @@ def on_roll_pick_assignment_submit(doc, method=None):
 
 
 def on_outward_request_insert(doc, method=None):
-    source = f"WO {doc.work_order}" if doc.work_order else f"PO {doc.purchase_order}"
+    from pranera_knit.outward_request_events import source_of
+    source = " ".join(source_of(doc))
     send(users_with_roles(OUTWARD_REQUEST_ROLES, exclude=[doc.created_by]),
          "New Outward Request",
          f"{doc.name} → {doc.to_building} ({source}). Assign a roll pick.",
