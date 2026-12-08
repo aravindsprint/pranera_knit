@@ -62,6 +62,29 @@ def get_employee_for_user(user=None):
     return emp or {}
 
 
+@frappe.whitelist()
+def get_my_employee():
+    """The signed-in user's own Employee record (backs `knit_get_my_employee`).
+
+    The PWA used to read this through /api/resource/Employee, which needs
+    read permission on the whole Employee doctype. Operators such as
+    gobinda@pss.com don't have that, so login showed a raw PermissionError
+    traceback and the app never learnt their designation / employee ID
+    (4-Dec-2026). This returns only the caller's own record, so no extra
+    Employee access has to be granted."""
+    user = frappe.session.user
+    if user == "Guest":
+        frappe.throw(_("Please log in"), frappe.AuthenticationError)
+    return frappe.get_all(
+        "Employee",
+        filters={"user_id": user},
+        fields=["name", "employee_name", "designation", "department",
+                "user_id", "status", "custom_can_access_knitting_app"],
+        order_by="FIELD(status, 'Active') DESC, modified DESC",
+        limit=1,
+    )
+
+
 # ── Job Cards ─────────────────────────────────────────────────────────────────
 
 @frappe.whitelist()
