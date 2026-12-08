@@ -1031,3 +1031,9 @@ export const saveNeedleCapacity = ({ workstation, items, spare_percent, counted_
     spare_percent: spare_percent ?? undefined, counted_on: counted_on || undefined,
     remarks: remarks ?? undefined,
   }).then(r => r.message)
+
+// ── Knitting Production report ────────────────────────────────────────────
+// pranera_knit/api/knitting_production.py — kgs per machine per shift
+// (day 08:30–20:30, night 20:30–08:30) and needles broken per shift.
+export const getKnittingProduction = (date) =>
+  call('pranera_knit.api.knitting_production.get_report', { date }).then(r => r.message)

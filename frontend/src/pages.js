@@ -19,6 +19,7 @@ export const PAGES = [
   { key: 'stock',               label: 'Stock',               icon: '🏷️', path: '/knit-app/stock',               section: 'PRODUCTION DATA' },
   { key: 'stock-entry',         label: 'Stock Entry',         icon: '📦', path: '/knit-app/stock-entry',         section: 'PRODUCTION DATA' },
   { key: 'production-report',   label: 'Production Report',   icon: '📋', path: '/knit-app/production-report',   section: 'REPORTS' },
+  { key: 'knitting-production', label: 'Knitting Production', icon: '🏭', path: '/knit-app/knitting-production', section: 'REPORTS' },
   { key: 'process-loss',        label: 'Process Loss',        icon: '📉', path: '/knit-app/process-loss',        section: 'REPORTS' },
   { key: 'dashboard',           label: 'Dashboard',           icon: '📈', path: '/knit-app/dashboard',           section: 'ANALYTICS' },
   { key: 'workstation-status',  label: 'Machine Status',      icon: '🏭', path: '/knit-app/workstation-status',  section: 'ANALYTICS' },

@@ -1,25 +1,21 @@
 {
-  "_DataTable-!~{00o}~.js": {
+  "_DataTable-!~{00p}~.js": {
     "file": "assets/DataTable-bnZJWNsR.css",
-    "src": "_DataTable-!~{00o}~.js"
+    "src": "_DataTable-!~{00p}~.js"
   },
-  "_DataTable-CXRFNcYE.js": {
-    "file": "chunks/DataTable-CXRFNcYE.js",
+  "_DataTable-Ckng10Yu.js": {
+    "file": "chunks/DataTable-Ckng10Yu.js",
     "name": "DataTable",
     "imports": [
+      "_tableExport-hrgGymrr.js",
       "index.html"
-    ],
-    "dynamicImports": [
-      "_exceljs.min-aJpJKDKj.js",
-      "_jspdf.es.min-DcuHZEN-.js",
-      "node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.mjs"
     ],
     "css": [
       "assets/DataTable-bnZJWNsR.css"
     ]
   },
-  "_exceljs.min-aJpJKDKj.js": {
-    "file": "chunks/exceljs.min-aJpJKDKj.js",
+  "_exceljs.min-DroCoSF4.js": {
+    "file": "chunks/exceljs.min-DroCoSF4.js",
     "name": "exceljs.min",
     "isDynamicEntry": true,
     "imports": [
@@ -30,8 +26,8 @@
     "file": "chunks/index.esm2017-BJtptJo2.js",
     "name": "index.esm2017"
   },
-  "_jspdf.es.min-DcuHZEN-.js": {
-    "file": "chunks/jspdf.es.min-DcuHZEN-.js",
+  "_jspdf.es.min-0650w_QA.js": {
+    "file": "chunks/jspdf.es.min-0650w_QA.js",
     "name": "jspdf.es.min",
     "isDynamicEntry": true,
     "imports": [
@@ -43,15 +39,27 @@
       "node_modules/canvg/lib/index.es.js"
     ]
   },
-  "_pickOrder-S2iQ4Jg5.js": {
-    "file": "chunks/pickOrder-S2iQ4Jg5.js",
+  "_pickOrder-D_KgDocy.js": {
+    "file": "chunks/pickOrder-D_KgDocy.js",
     "name": "pickOrder",
     "imports": [
       "index.html"
     ]
   },
+  "_tableExport-hrgGymrr.js": {
+    "file": "chunks/tableExport-hrgGymrr.js",
+    "name": "tableExport",
+    "imports": [
+      "index.html"
+    ],
+    "dynamicImports": [
+      "_exceljs.min-DroCoSF4.js",
+      "_jspdf.es.min-0650w_QA.js",
+      "node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.mjs"
+    ]
+  },
   "index.html": {
-    "file": "index-BYfFvIZm.js",
+    "file": "index-DoHm7yzN.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
@@ -78,6 +86,7 @@
       "src/pages/roll-wise-pick-order-execution/RollWisePickOrderExecutionPage.vue",
       "src/pages/production-roll-summary/ProductionRollSummaryPage.vue",
       "src/pages/production-report/ProductionReportPage.vue",
+      "src/pages/knitting-production/KnittingProductionPage.vue",
       "src/pages/process-loss/ProcessLossPage.vue",
       "src/pages/NoAccessPage.vue"
     ],
@@ -93,13 +102,13 @@
     ]
   },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "chunks/index.es-B9X5Vx4z.js",
+    "file": "chunks/index.es-ljz_XlAQ.js",
     "name": "index.es",
     "src": "node_modules/canvg/lib/index.es.js",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_jspdf.es.min-DcuHZEN-.js"
+      "_jspdf.es.min-0650w_QA.js"
     ]
   },
   "node_modules/dompurify/dist/purify.es.mjs": {
@@ -159,7 +168,7 @@
     "src": "node_modules/primeicons/fonts/primeicons.woff2"
   },
   "src/pages/NoAccessPage.vue": {
-    "file": "chunks/NoAccessPage-CpJIj4yW.js",
+    "file": "chunks/NoAccessPage-BgakHVPK.js",
     "name": "NoAccessPage",
     "src": "src/pages/NoAccessPage.vue",
     "isDynamicEntry": true,
@@ -171,7 +180,7 @@
     ]
   },
   "src/pages/collar-cuff-dashboard/CollarCuffDashboardPage.vue": {
-    "file": "chunks/CollarCuffDashboardPage-9JSAzzVS.js",
+    "file": "chunks/CollarCuffDashboardPage-DRS5PMHv.js",
     "name": "CollarCuffDashboardPage",
     "src": "src/pages/collar-cuff-dashboard/CollarCuffDashboardPage.vue",
     "isDynamicEntry": true,
@@ -183,7 +192,7 @@
     ]
   },
   "src/pages/create-pick-order/CreatePickOrderPage.vue": {
-    "file": "chunks/CreatePickOrderPage-BT7A9pZ2.js",
+    "file": "chunks/CreatePickOrderPage-D-pEF4zm.js",
     "name": "CreatePickOrderPage",
     "src": "src/pages/create-pick-order/CreatePickOrderPage.vue",
     "isDynamicEntry": true,
@@ -195,7 +204,7 @@
     ]
   },
   "src/pages/dashboard/DashboardPage.vue": {
-    "file": "chunks/DashboardPage-CcXjyM84.js",
+    "file": "chunks/DashboardPage-2Q6udksc.js",
     "name": "DashboardPage",
     "src": "src/pages/dashboard/DashboardPage.vue",
     "isDynamicEntry": true,
@@ -207,7 +216,7 @@
     ]
   },
   "src/pages/knit-down/KnitDownPage.vue": {
-    "file": "chunks/KnitDownPage-DMf1X0lK.js",
+    "file": "chunks/KnitDownPage-Dhykz3K5.js",
     "name": "KnitDownPage",
     "src": "src/pages/knit-down/KnitDownPage.vue",
     "isDynamicEntry": true,
@@ -218,8 +227,21 @@
       "assets/KnitDownPage-CidBY-J9.css"
     ]
   },
+  "src/pages/knitting-production/KnittingProductionPage.vue": {
+    "file": "chunks/KnittingProductionPage-7wqWi4rn.js",
+    "name": "KnittingProductionPage",
+    "src": "src/pages/knitting-production/KnittingProductionPage.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_tableExport-hrgGymrr.js"
+    ],
+    "css": [
+      "assets/KnittingProductionPage-Com8yqdy.css"
+    ]
+  },
   "src/pages/loading-scan/LoadingScanPage.vue": {
-    "file": "chunks/LoadingScanPage-DUFt6_rn.js",
+    "file": "chunks/LoadingScanPage-drH_J9Ak.js",
     "name": "LoadingScanPage",
     "src": "src/pages/loading-scan/LoadingScanPage.vue",
     "isDynamicEntry": true,
@@ -231,20 +253,20 @@
     ]
   },
   "src/pages/my-pick-orders/MyPickOrdersPage.vue": {
-    "file": "chunks/MyPickOrdersPage-B1El0_CD.js",
+    "file": "chunks/MyPickOrdersPage-B7bDq-Nq.js",
     "name": "MyPickOrdersPage",
     "src": "src/pages/my-pick-orders/MyPickOrdersPage.vue",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_pickOrder-S2iQ4Jg5.js"
+      "_pickOrder-D_KgDocy.js"
     ],
     "css": [
       "assets/MyPickOrdersPage-BzAEw4Ux.css"
     ]
   },
   "src/pages/needle-capacity/NeedleCapacityPage.vue": {
-    "file": "chunks/NeedleCapacityPage-CzbQtRf_.js",
+    "file": "chunks/NeedleCapacityPage-Ci5to0m6.js",
     "name": "NeedleCapacityPage",
     "src": "src/pages/needle-capacity/NeedleCapacityPage.vue",
     "isDynamicEntry": true,
@@ -256,7 +278,7 @@
     ]
   },
   "src/pages/operator-job-cards/OperatorJobCardsPage.vue": {
-    "file": "chunks/OperatorJobCardsPage-BugmNHsd.js",
+    "file": "chunks/OperatorJobCardsPage-CZeYoUQY.js",
     "name": "OperatorJobCardsPage",
     "src": "src/pages/operator-job-cards/OperatorJobCardsPage.vue",
     "isDynamicEntry": true,
@@ -268,20 +290,21 @@
     ]
   },
   "src/pages/operator-job-cards/OperatorJobCardsTablePage.vue": {
-    "file": "chunks/OperatorJobCardsTablePage-D0rGzRtG.js",
+    "file": "chunks/OperatorJobCardsTablePage-CgC8-OCG.js",
     "name": "OperatorJobCardsTablePage",
     "src": "src/pages/operator-job-cards/OperatorJobCardsTablePage.vue",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_DataTable-CXRFNcYE.js"
+      "_DataTable-Ckng10Yu.js",
+      "_tableExport-hrgGymrr.js"
     ],
     "css": [
       "assets/OperatorJobCardsTablePage-Z7oi4PgJ.css"
     ]
   },
   "src/pages/outward-request/OutwardRequestPage.vue": {
-    "file": "chunks/OutwardRequestPage-BtRYZx48.js",
+    "file": "chunks/OutwardRequestPage-D1DSRHYq.js",
     "name": "OutwardRequestPage",
     "src": "src/pages/outward-request/OutwardRequestPage.vue",
     "isDynamicEntry": true,
@@ -293,7 +316,7 @@
     ]
   },
   "src/pages/process-loss/ProcessLossPage.vue": {
-    "file": "chunks/ProcessLossPage-Dd1N0tHS.js",
+    "file": "chunks/ProcessLossPage-CFgApVqU.js",
     "name": "ProcessLossPage",
     "src": "src/pages/process-loss/ProcessLossPage.vue",
     "isDynamicEntry": true,
@@ -305,7 +328,7 @@
     ]
   },
   "src/pages/production-report/ProductionReportPage.vue": {
-    "file": "chunks/ProductionReportPage-BGc8KGkx.js",
+    "file": "chunks/ProductionReportPage-D5JGiTga.js",
     "name": "ProductionReportPage",
     "src": "src/pages/production-report/ProductionReportPage.vue",
     "isDynamicEntry": true,
@@ -317,7 +340,7 @@
     ]
   },
   "src/pages/production-roll-summary/ProductionRollSummaryPage.vue": {
-    "file": "chunks/ProductionRollSummaryPage-YNBYi2P3.js",
+    "file": "chunks/ProductionRollSummaryPage-CdFz75Nd.js",
     "name": "ProductionRollSummaryPage",
     "src": "src/pages/production-roll-summary/ProductionRollSummaryPage.vue",
     "isDynamicEntry": true,
@@ -329,7 +352,7 @@
     ]
   },
   "src/pages/roll-wise-pick-list/RollWisePickListPage.vue": {
-    "file": "chunks/RollWisePickListPage-C2JXlpsq.js",
+    "file": "chunks/RollWisePickListPage-AD365XUz.js",
     "name": "RollWisePickListPage",
     "src": "src/pages/roll-wise-pick-list/RollWisePickListPage.vue",
     "isDynamicEntry": true,
@@ -341,20 +364,20 @@
     ]
   },
   "src/pages/roll-wise-pick-order-execution/RollWisePickOrderExecutionPage.vue": {
-    "file": "chunks/RollWisePickOrderExecutionPage-CYGOESUT.js",
+    "file": "chunks/RollWisePickOrderExecutionPage-BKK2nHGz.js",
     "name": "RollWisePickOrderExecutionPage",
     "src": "src/pages/roll-wise-pick-order-execution/RollWisePickOrderExecutionPage.vue",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_pickOrder-S2iQ4Jg5.js"
+      "_pickOrder-D_KgDocy.js"
     ],
     "css": [
       "assets/RollWisePickOrderExecutionPage-BkrJTx9a.css"
     ]
   },
   "src/pages/spares-issue/SparesIssuePage.vue": {
-    "file": "chunks/SparesIssuePage-ClwAaOqP.js",
+    "file": "chunks/SparesIssuePage-DFdOn6sN.js",
     "name": "SparesIssuePage",
     "src": "src/pages/spares-issue/SparesIssuePage.vue",
     "isDynamicEntry": true,
@@ -366,7 +389,7 @@
     ]
   },
   "src/pages/stock/StockPage.vue": {
-    "file": "chunks/StockPage-DN7kOs9z.js",
+    "file": "chunks/StockPage-DN5lsz0-.js",
     "name": "StockPage",
     "src": "src/pages/stock/StockPage.vue",
     "isDynamicEntry": true,
@@ -378,7 +401,7 @@
     ]
   },
   "src/pages/vehicle-gate-entry/VehicleGateEntryPage.vue": {
-    "file": "chunks/VehicleGateEntryPage-DFCm2bOr.js",
+    "file": "chunks/VehicleGateEntryPage-CHTxjgjZ.js",
     "name": "VehicleGateEntryPage",
     "src": "src/pages/vehicle-gate-entry/VehicleGateEntryPage.vue",
     "isDynamicEntry": true,
@@ -390,7 +413,7 @@
     ]
   },
   "src/pages/workstation-status/WorkstationStatusPage.vue": {
-    "file": "chunks/WorkstationStatusPage-CtZf50B4.js",
+    "file": "chunks/WorkstationStatusPage-D5ptMEez.js",
     "name": "WorkstationStatusPage",
     "src": "src/pages/workstation-status/WorkstationStatusPage.vue",
     "isDynamicEntry": true,
@@ -402,20 +425,21 @@
     ]
   },
   "src/pages/workstation-status/WorkstationStatusTablePage.vue": {
-    "file": "chunks/WorkstationStatusTablePage-CKeb1KNt.js",
+    "file": "chunks/WorkstationStatusTablePage-CW8ITInv.js",
     "name": "WorkstationStatusTablePage",
     "src": "src/pages/workstation-status/WorkstationStatusTablePage.vue",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_DataTable-CXRFNcYE.js"
+      "_DataTable-Ckng10Yu.js",
+      "_tableExport-hrgGymrr.js"
     ],
     "css": [
       "assets/WorkstationStatusTablePage-C2tc2Q_v.css"
     ]
   },
   "src/push.js": {
-    "file": "chunks/push-DiwifRTk.js",
+    "file": "chunks/push-D6cctzoE.js",
     "name": "push",
     "src": "src/push.js",
     "isDynamicEntry": true,
