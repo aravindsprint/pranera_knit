@@ -52,6 +52,15 @@ Issue as the session user, receivers are operators who normally don't have
 Stock Entry create + submit, and it is the store that issues the stock.
 The receiver and the time of acknowledgement are recorded on the repair
 (custom_receiver, custom_acknowledged_on).
+
+OIL ISSUE
+---------
+The Oil Issue page (api/oil_issue.py) uses this same flow for knitting / cone
+oil from the same store: every function here takes a KIND config (NEEDLE or
+OIL) and the whitelisted methods of each module pass their own. Asset
+Repair.custom_issue_type ("Needle / Sinker" / "Oil") keeps each page's
+pending and recent lists to its own issues. Oil quantities may be decimals
+(Litre / Kgs); needle / sinker quantities stay whole pieces.
 """
 import json
 import re
@@ -85,13 +94,64 @@ REASONS = [
     "Preventive replacement",
     "Other",
 ]
+ISSUE_TYPE_FIELD = "custom_issue_type"
+
+
+# ── what each page issues ─────────────────────────────────────────────────
+# item_sql: condition on `tabItem` aliased `i` selecting the page's items.
+
+NEEDLE = frappe._dict(
+    issue_type="Needle / Sinker",
+    page_key=PAGE_KEY,
+    path="/knit-app/spares-issue",
+    title="Needle / Sinker Issue",
+    what="needles / sinkers",
+    what_one="Needle / sinker",
+    what_cap="Needles / sinkers",
+    tag="spares-ack",
+    reasons=REASONS,
+    default_reason="Needle / sinker replacement",
+    whole_qty=True,
+    item_sql="(i.name LIKE %s OR i.name LIKE %s)",
+    item_args=SPARE_ITEM_PATTERNS,
+    item_error="{0} is not a knitting needle / sinker item",
+)
+
+# Knitting / cone oils kept in the spare store: an item whose name, code or
+# item group has the word OIL (CHEM00063 TIXO STAINLESS CO 22 (KNITTING OIL),
+# CHEM00214 PAN OIL-SPECIAL-KNT-22, CHEM00268 SPRITAN 70 in CHEM/CONE OIL...).
+# "(^|[^A-Z])OIL" skips COIL / FOIL / BOIL.
+OIL = frappe._dict(
+    issue_type="Oil",
+    page_key="oil-issue",
+    path="/knit-app/oil-issue",
+    title="Oil Issue",
+    what="oil",
+    what_one="Oil",
+    what_cap="Oil",
+    tag="oil-ack",
+    reasons=[
+        "Daily oiling",
+        "Oil top-up",
+        "Oil change",
+        "Leak / spill",
+        "Other",
+    ],
+    default_reason="Oil issue",
+    whole_qty=False,
+    item_sql="(UPPER(i.item_name) REGEXP %s OR UPPER(i.name) REGEXP %s OR UPPER(i.item_group) REGEXP %s)",
+    item_args=("(^|[^A-Z])OIL", "(^|[^A-Z])OIL", "(^|[^A-Z])OIL"),
+    item_error="{0} is not an oil item",
+)
+
+QTY_PRECISION = 3
 
 
 # ── helpers ───────────────────────────────────────────────────────────────
 
-def _check_page_access():
-    if PAGE_KEY in denied_pages():
-        frappe.throw(_("You do not have access to the Needle / Sinker Issue page."),
+def _check_page_access(kind=NEEDLE):
+    if kind.page_key in denied_pages():
+        frappe.throw(_("You do not have access to the {0} page.").format(kind.title),
                      frappe.PermissionError)
 
 
@@ -114,8 +174,30 @@ def _kind(item_code):
 _SINKER_RE = re.compile(r"\bSINKER\s*/", re.IGNORECASE)
 
 
+def _item_kind(kind, item_code):
+    return _kind(item_code) if kind is NEEDLE else "Oil"
+
+
 def _has_custom_field(dt, fieldname):
     return bool(frappe.get_meta(dt).has_field(fieldname))
+
+
+def _has_issue_type():
+    return _has_custom_field("Asset Repair", ISSUE_TYPE_FIELD)
+
+
+def _type_filter(kind):
+    """Asset Repair filter for this page's issues. Issues from before the
+    Issue Type field existed (blank) are needle / sinker issues."""
+    if not _has_issue_type():
+        return {} if kind is NEEDLE else {"name": ["is", "not set"]}
+    if kind is NEEDLE:
+        return {ISSUE_TYPE_FIELD: ["not in", [OIL.issue_type]]}
+    return {ISSUE_TYPE_FIELD: kind.issue_type}
+
+
+def _issue_type_of(row):
+    return (row.get(ISSUE_TYPE_FIELD) or NEEDLE.issue_type) if row else None
 
 
 def _machine_rows():
@@ -144,7 +226,7 @@ def _machine_rows():
     return out
 
 
-def _stock_rows(warehouse):
+def _stock_rows(warehouse, kind=NEEDLE):
     return frappe.db.sql(
         f"""
         SELECT b.item_code, i.item_name, i.stock_uom, i.has_batch_no,
@@ -154,12 +236,21 @@ def _stock_rows(warehouse):
         WHERE b.warehouse = %s
           AND b.actual_qty > 0
           AND i.disabled = 0
-          AND {_spare_condition('b.')}
+          AND {kind.item_sql}
         ORDER BY b.item_code
         """,
-        (warehouse, *SPARE_ITEM_PATTERNS),
+        (warehouse, *kind.item_args),
         as_dict=True,
     )
+
+
+def _valid_item_codes(kind, codes):
+    if not codes:
+        return set()
+    return set(frappe.db.sql_list(
+        f"SELECT i.name FROM `tabItem` i WHERE i.name IN %s AND {kind.item_sql}",
+        (tuple(codes), *kind.item_args),
+    ))
 
 
 def _ack_ready():
@@ -172,22 +263,22 @@ def _full_name(user):
     return frappe.db.get_value("User", user, "full_name") or user
 
 
-def _page_roles():
-    """Roles required for the spares-issue page (empty set = open to all)."""
+def _page_roles(kind=NEEDLE):
+    """Roles required for the page (empty set = open to all)."""
     if not frappe.db.exists("DocType", "Knit App Page"):
         return set()
     return set(frappe.get_all("Knit App Page Role",
-                              filters={"parenttype": "Knit App Page", "parent": PAGE_KEY},
+                              filters={"parenttype": "Knit App Page", "parent": kind.page_key},
                               pluck="role"))
 
 
-def _receiver_candidates(txt=None, limit=20):
+def _receiver_candidates(txt=None, limit=20, kind=NEEDLE):
     """Enabled system users who can open this page (so they can acknowledge)."""
     filters = {"enabled": 1, "user_type": "System User", "name": ["not in", list(SKIP_RECEIVERS)]}
     or_filters = None
     if txt:
         or_filters = {"name": ["like", f"%{txt}%"], "full_name": ["like", f"%{txt}%"]}
-    need = _page_roles()
+    need = _page_roles(kind)
     if need:
         allowed = set(frappe.get_all("Has Role",
                                      filters={"parenttype": "User", "role": ["in", list(need | {"System Manager"})]},
@@ -200,7 +291,7 @@ def _receiver_candidates(txt=None, limit=20):
                           limit_page_length=cint(limit) or 20)
 
 
-def _validate_receiver(receiver):
+def _validate_receiver(receiver, kind=NEEDLE):
     if not receiver:
         frappe.throw(_("Pick the receiver who will acknowledge this issue"))
     if receiver == frappe.session.user:
@@ -208,13 +299,14 @@ def _validate_receiver(receiver):
     if receiver in SKIP_RECEIVERS or not frappe.db.get_value(
             "User", {"name": receiver, "enabled": 1, "user_type": "System User"}, "name"):
         frappe.throw(_("Receiver {0} is not an active ERP user").format(receiver))
-    if PAGE_KEY in denied_pages(receiver):
-        frappe.throw(_("{0} can't open the Needle / Sinker Issue page, so they can't acknowledge. "
-                       "Pick someone else or ask the admin to give them access.").format(_full_name(receiver)))
+    if kind.page_key in denied_pages(receiver):
+        frappe.throw(_("{0} can't open the {1} page, so they can't acknowledge. "
+                       "Pick someone else or ask the admin to give them access.")
+                     .format(_full_name(receiver), kind.title))
 
 
-def _check_stock(merged, warehouse):
-    stock = {r.item_code: r for r in _stock_rows(warehouse)}
+def _check_stock(merged, warehouse, kind=NEEDLE):
+    stock = {r.item_code: r for r in _stock_rows(warehouse, kind)}
     for code, qty in merged.items():
         available = flt(stock[code].qty) if code in stock else 0
         if qty > available:
@@ -234,29 +326,53 @@ def _repair_items(names):
     return out
 
 
-def _load_pending(asset_repair, statuses=(ACK_PENDING,)):
-    """Lock and return a draft spares-issue repair in one of `statuses`."""
+def _uoms(codes):
+    codes = list({c for c in codes if c})
+    if not codes:
+        return {}
+    return dict(frappe.get_all("Item", filters={"name": ["in", codes]}, fields=["name", "stock_uom"], as_list=True))
+
+
+def _add_uoms(item_lists):
+    uoms = _uoms(it["item_code"] for items in item_lists for it in items)
+    for items in item_lists:
+        for it in items:
+            it["uom"] = uoms.get(it["item_code"])
+
+
+def _load_pending(asset_repair, statuses=(ACK_PENDING,), kind=NEEDLE):
+    """Lock and return a draft issue of this page in one of `statuses`."""
     _ack_ready()
-    row = frappe.db.get_value(
-        "Asset Repair", asset_repair,
-        ["name", "docstatus", "owner", "stock_consumption", "custom_receiver", "custom_ack_status",
-         "custom_workstation"],
-        as_dict=True, for_update=True)
-    if not row or not row.stock_consumption or not row.custom_ack_status:
-        frappe.throw(_("{0} is not a Needle / Sinker issue").format(asset_repair))
+    fields = ["name", "docstatus", "owner", "stock_consumption", "custom_receiver", "custom_ack_status",
+              "custom_workstation"]
+    if _has_issue_type():
+        fields.append(ISSUE_TYPE_FIELD)
+    row = frappe.db.get_value("Asset Repair", asset_repair, fields, as_dict=True, for_update=True)
+    if not row or not row.stock_consumption or not row.custom_ack_status \
+            or (_has_issue_type() and _issue_type_of(row) != kind.issue_type):
+        frappe.throw(_("{0} is not an issue from the {1} page").format(asset_repair, kind.title))
     if row.docstatus != 0 or row.custom_ack_status not in statuses:
         frappe.throw(_("{0} is already {1}").format(
             asset_repair, row.custom_ack_status if row.docstatus == 0 else _("posted")))
     return row
 
 
-def _notify(users, title, body, workstation=None, ref=None, tag=None):
+def _notify(users, title, body, workstation=None, ref=None, tag=None, kind=NEEDLE):
     try:
         from pranera_knit.push import send
-        path = "/knit-app/spares-issue" + (f"?machine={workstation}" if workstation else "")
+        path = kind.path + (f"?machine={workstation}" if workstation else "")
         send(users, title, body, path, tag=tag, ref=ref)
     except Exception:
-        frappe.log_error(title="Spares issue push could not be queued")
+        frappe.log_error(title=f"{kind.title} push could not be queued")
+
+
+def _short(code):
+    return re.sub(r"^(SPARES/KNIT MAC |CHEM\d+/)", "", code or "")
+
+
+def _fmt_qty(q):
+    q = flt(q, QTY_PRECISION)
+    return str(int(q)) if q == int(q) else f"{q:g}"
 
 
 def _pending_rows(filters):
@@ -276,43 +392,43 @@ def _pending_rows(filters):
         r["issued_by"] = names.get(r.owner)
         r["receiver_name"] = names.get(r.custom_receiver)
         r["total_value"] = sum(i["qty"] * i["rate"] for i in r["items"])
+    _add_uoms([r["items"] for r in rows])
     return rows
 
 
-# ── page data ─────────────────────────────────────────────────────────────
+# ── shared implementation (KIND = NEEDLE or OIL) ──────────────────────────
 
-@frappe.whitelist()
-def get_setup():
+def setup_for(kind):
     """Machines (with their linked asset), reasons and the source warehouse."""
-    _check_page_access()
+    _check_page_access(kind)
     return {
         "source_warehouse": SOURCE_WAREHOUSE,
         "machines": _machine_rows(),
-        "reasons": REASONS,
+        "reasons": kind.reasons,
         "can_change_asset": _is_manager(),
         "user": frappe.session.user,
         "can_issue": bool(frappe.has_permission("Stock Entry", "create")
                           and frappe.has_permission("Stock Entry", "submit")),
+        "issue_type": kind.issue_type,
+        "whole_qty": kind.whole_qty,
     }
 
 
-@frappe.whitelist()
-def get_spare_stock(warehouse=None):
-    """Needles and sinkers in stock in the source warehouse."""
-    _check_page_access()
+def stock_for(kind, warehouse=None):
+    """The page's items in stock in the source warehouse."""
+    _check_page_access(kind)
     warehouse = warehouse or SOURCE_WAREHOUSE
-    rows = _stock_rows(warehouse)
+    rows = _stock_rows(warehouse, kind)
     for r in rows:
-        r["kind"] = _kind(r.item_code)
+        r["kind"] = _item_kind(kind, r.item_code)
         r["qty"] = flt(r.qty)
         r["valuation_rate"] = flt(r.valuation_rate, 4)
     return {"warehouse": warehouse, "items": rows}
 
 
-@frappe.whitelist()
-def search_assets(txt=None):
+def search_assets_for(kind, txt=None):
     """Knitting machine assets, with the workstation each is already linked to."""
-    _check_page_access()
+    _check_page_access(kind)
     filters = {"docstatus": 1, "asset_category": ["in", MACHINE_ASSET_CATEGORIES],
                "status": ["not in", ["Sold", "Scrapped"]]}
     or_filters = None
@@ -333,11 +449,10 @@ def search_assets(txt=None):
     return assets
 
 
-@frappe.whitelist()
-def link_asset(workstation, asset):
+def link_asset_for(kind, workstation, asset):
     """Set Workstation.custom_asset. First link: anyone with page access;
     changing an existing link: MANAGER_ROLES only."""
-    _check_page_access()
+    _check_page_access(kind)
     if not _has_custom_field("Workstation", "custom_asset"):
         frappe.throw(_("Custom field Workstation.custom_asset is missing — run bench migrate."))
     if not MACHINE_RE.match(workstation or "") or not frappe.db.exists("Workstation", workstation):
@@ -358,12 +473,11 @@ def link_asset(workstation, asset):
             "asset_name": frappe.db.get_value("Asset", asset, "asset_name")}
 
 
-@frappe.whitelist()
-def get_recent_issues(workstation=None, limit=15):
-    """Recent Asset Repairs with stock consumption, newest first."""
-    _check_page_access()
+def recent_for(kind, workstation=None, limit=15):
+    """This page's recent posted issues, newest first."""
+    _check_page_access(kind)
     has_ws = _has_custom_field("Asset Repair", "custom_workstation")
-    filters = {"stock_consumption": 1, "docstatus": 1}
+    filters = {"stock_consumption": 1, "docstatus": 1, **_type_filter(kind)}
     if workstation:
         if has_ws:
             filters["custom_workstation"] = workstation
@@ -408,6 +522,7 @@ def get_recent_issues(workstation=None, limit=15):
             user_names[receiver] = _full_name(receiver)
         r["received_by"] = user_names.get(receiver) if receiver else None
         r["acknowledged_on"] = r.get("custom_acknowledged_on")
+    _add_uoms([r["items"] for r in repairs])
 
     frequent = []
     if workstation:
@@ -419,31 +534,29 @@ def get_recent_issues(workstation=None, limit=15):
     return {"issues": repairs, "frequent_items": frequent}
 
 
-# ── issue (pending) ───────────────────────────────────────────────────────
-
-@frappe.whitelist()
-def search_receivers(txt=None):
+def receivers_for(kind, txt=None):
     """Users who can receive (and acknowledge) an issue: enabled system users
     with access to this page, minus the current user."""
-    _check_page_access()
-    return [u for u in _receiver_candidates(txt, limit=500) if u.name != frappe.session.user]
+    _check_page_access(kind)
+    return [u for u in _receiver_candidates(txt, limit=500, kind=kind) if u.name != frappe.session.user]
 
 
-@frappe.whitelist()
-def issue_spares(workstation, items, receiver=None, asset=None, reason=None, remarks=None, failure_date=None,
-                 warehouse=None):
+def issue_for(kind, workstation, items, receiver=None, asset=None, reason=None, remarks=None,
+              failure_date=None, warehouse=None):
     """Save a DRAFT Asset Repair (stock consumption) for the machine, waiting
     for `receiver` to acknowledge it. No stock moves until then.
 
     items: JSON list of {item_code, qty}
     Returns {asset_repair, status, receiver, receiver_name, total_value}.
     """
-    _check_page_access()
+    _check_page_access(kind)
     _ack_ready()
     if not (frappe.has_permission("Stock Entry", "create") and frappe.has_permission("Stock Entry", "submit")):
         frappe.throw(_("You need permission to create and submit Stock Entries (e.g. the Stock User role) "
-                       "to issue needles / sinkers. Please ask the ERP admin."), frappe.PermissionError)
-    _validate_receiver(receiver)
+                       "to issue {0}. Please ask the ERP admin.").format(kind.what), frappe.PermissionError)
+    if kind is not NEEDLE and not _has_issue_type():
+        frappe.throw(_("Field Asset Repair.custom_issue_type is missing — run bench migrate."))
+    _validate_receiver(receiver, kind)
 
     warehouse = warehouse or SOURCE_WAREHOUSE
     if not MACHINE_RE.match(workstation or "") or not frappe.db.exists("Workstation", workstation):
@@ -468,30 +581,36 @@ def issue_spares(workstation, items, receiver=None, asset=None, reason=None, rem
     merged = {}
     for row in items or []:
         code = (row.get("item_code") or "").strip()
-        qty = flt(row.get("qty"))
+        qty = flt(row.get("qty"), QTY_PRECISION)
         if not code or qty <= 0:
             continue
-        if not code.startswith(SPARE_ITEM_PREFIXES):
-            frappe.throw(_("{0} is not a knitting needle / sinker item").format(code))
-        merged[code] = merged.get(code, 0) + qty
+        merged[code] = flt(merged.get(code, 0) + qty, QTY_PRECISION)
     if not merged:
-        frappe.throw(_("Add at least one needle / sinker with a quantity"))
-    for code, qty in merged.items():
-        if qty != int(qty):
-            frappe.throw(_("{0}: quantity must be a whole number of pieces").format(code))
-    stock = _check_stock(merged, warehouse)
+        frappe.throw(_("Add at least one item with a quantity"))
+    valid = _valid_item_codes(kind, merged.keys())
+    for code in merged:
+        if code not in valid:
+            frappe.throw(_(kind.item_error).format(code))
+    if kind.whole_qty:
+        for code, qty in merged.items():
+            if qty != int(qty):
+                frappe.throw(_("{0}: quantity must be a whole number of pieces").format(code))
+    stock = _check_stock(merged, warehouse, kind)
 
     when = get_datetime(failure_date) if failure_date else now_datetime()
     now = now_datetime()
     if when > now:
         when = now
-    reason = reason if reason in REASONS else (reason or "Needle / sinker replacement")
+    reason = reason if reason in kind.reasons else (reason or kind.default_reason)
     receiver_name = _full_name(receiver)
     lines = [f"{reason} on {workstation}"]
     if remarks:
         lines.append(remarks.strip())
     lines.append(f"Issued from Knit App by {_full_name(frappe.session.user)} to {receiver_name}")
 
+    uoms = {c: stock[c].stock_uom for c in merged}
+    summary = ", ".join(f"{c} × {_fmt_qty(q)}" + ("" if kind.whole_qty else f" {uoms.get(c) or ''}".rstrip())
+                        for c, q in merged.items())
     repair = frappe.get_doc({
         "doctype": "Asset Repair",
         "asset": asset,
@@ -502,7 +621,7 @@ def issue_spares(workstation, items, receiver=None, asset=None, reason=None, rem
         "stock_consumption": 1,
         "capitalize_repair_cost": 0,
         "description": "\n".join(lines),
-        "actions_performed": "Replaced: " + ", ".join(f"{c} × {int(q)}" for c, q in merged.items()),
+        "actions_performed": ("Replaced: " if kind is NEEDLE else "Issued: ") + summary,
         "custom_receiver": receiver,
         "custom_ack_status": ACK_PENDING,
         "stock_items": [
@@ -513,14 +632,17 @@ def issue_spares(workstation, items, receiver=None, asset=None, reason=None, rem
     })
     if _has_custom_field("Asset Repair", "custom_workstation"):
         repair.custom_workstation = workstation
+    if _has_issue_type():
+        repair.set(ISSUE_TYPE_FIELD, kind.issue_type)
     repair.flags.ignore_permissions = True
     repair.insert()
 
-    _notify([receiver], "Needles / sinkers to acknowledge",
+    _notify([receiver], f"{kind.what_cap} to acknowledge",
             f"{_full_name(frappe.session.user)} issued "
-            + ", ".join(f"{c.replace('SPARES/KNIT MAC ', '')} × {int(q)}" for c, q in merged.items())
+            + ", ".join(f"{_short(c)} × {_fmt_qty(q)}" + ("" if kind.whole_qty else f" {uoms.get(c) or ''}".rstrip())
+                        for c, q in merged.items())
             + f" for {workstation}. Open the app to acknowledge.",
-            workstation=workstation, ref=("Asset Repair", repair.name), tag=f"spares-ack:{repair.name}")
+            workstation=workstation, ref=("Asset Repair", repair.name), tag=f"{kind.tag}:{repair.name}", kind=kind)
 
     return {
         "asset_repair": repair.name,
@@ -533,15 +655,14 @@ def issue_spares(workstation, items, receiver=None, asset=None, reason=None, rem
     }
 
 
-@frappe.whitelist()
-def get_pending_issues(workstation=None):
+def pending_for(kind, workstation=None):
     """Draft issues waiting for acknowledgement: `for_me` (I'm the receiver),
     `sent_by_me` (I issued them; also the ones rejected back to me)."""
-    _check_page_access()
+    _check_page_access(kind)
     if not _has_custom_field("Asset Repair", "custom_ack_status"):
         return {"for_me": [], "sent_by_me": []}
     me = frappe.session.user
-    base = {"docstatus": 0, "stock_consumption": 1}
+    base = {"docstatus": 0, "stock_consumption": 1, **_type_filter(kind)}
     if workstation:
         base["custom_workstation"] = workstation
     for_me = _pending_rows({**base, "custom_ack_status": ACK_PENDING, "custom_receiver": me})
@@ -549,12 +670,11 @@ def get_pending_issues(workstation=None):
     return {"for_me": for_me, "sent_by_me": sent}
 
 
-@frappe.whitelist()
-def acknowledge_issue(asset_repair):
-    """Receiver confirms they got the needles / sinkers: the repair is
-    submitted and ERPNext posts the Material Issue now."""
-    _check_page_access()
-    row = _load_pending(asset_repair)
+def acknowledge_for(kind, asset_repair):
+    """Receiver confirms they got the items: the repair is submitted and
+    ERPNext posts the Material Issue now."""
+    _check_page_access(kind)
+    row = _load_pending(asset_repair, kind=kind)
     me = frappe.session.user
     if row.custom_receiver != me:
         frappe.throw(_("Only {0} can acknowledge {1}").format(_full_name(row.custom_receiver), asset_repair),
@@ -565,7 +685,7 @@ def acknowledge_issue(asset_repair):
     for it in repair.stock_items:
         merged[it.item_code] = merged.get(it.item_code, 0) + flt(it.consumed_quantity)
     warehouse = repair.stock_items[0].warehouse if repair.stock_items else SOURCE_WAREHOUSE
-    _check_stock(merged, warehouse)
+    _check_stock(merged, warehouse, kind)
 
     issuer = row.owner
     if not frappe.db.get_value("User", {"name": issuer, "enabled": 1}, "name"):
@@ -593,10 +713,11 @@ def acknowledge_issue(asset_repair):
         frappe.flags.knit_spares_issue = False
 
     stock_entry = frappe.db.get_value("Stock Entry", {"asset_repair": repair.name, "docstatus": 1}, "name")
-    _notify([issuer], "Needles / sinkers acknowledged",
+    _notify([issuer], f"{kind.what_cap} acknowledged",
             f"{_full_name(me)} acknowledged {repair.name} for {row.custom_workstation}"
             + (f" — {stock_entry} posted." if stock_entry else "."),
-            workstation=row.custom_workstation, ref=("Asset Repair", repair.name), tag=f"spares-ack:{repair.name}")
+            workstation=row.custom_workstation, ref=("Asset Repair", repair.name),
+            tag=f"{kind.tag}:{repair.name}", kind=kind)
     return {
         "asset_repair": repair.name,
         "status": ACK_DONE,
@@ -606,11 +727,10 @@ def acknowledge_issue(asset_repair):
     }
 
 
-@frappe.whitelist()
-def reject_issue(asset_repair, remarks=None):
-    """Receiver says they did not get these needles / sinkers. Nothing is posted."""
-    _check_page_access()
-    row = _load_pending(asset_repair)
+def reject_for(kind, asset_repair, remarks=None):
+    """Receiver says they did not get these items. Nothing is posted."""
+    _check_page_access(kind)
+    row = _load_pending(asset_repair, kind=kind)
     me = frappe.session.user
     if row.custom_receiver != me:
         frappe.throw(_("Only {0} can reject {1}").format(_full_name(row.custom_receiver), asset_repair),
@@ -623,18 +743,18 @@ def reject_issue(asset_repair, remarks=None):
         "custom_ack_remarks": remarks,
         "custom_acknowledged_on": now_datetime(),
     })
-    _notify([row.owner], "Needle / sinker issue rejected",
+    _notify([row.owner], f"{kind.what_one} issue rejected",
             f"{_full_name(me)} rejected {asset_repair} for {row.custom_workstation}: {remarks}",
-            workstation=row.custom_workstation, ref=("Asset Repair", asset_repair), tag=f"spares-ack:{asset_repair}")
+            workstation=row.custom_workstation, ref=("Asset Repair", asset_repair),
+            tag=f"{kind.tag}:{asset_repair}", kind=kind)
     return {"asset_repair": asset_repair, "status": ACK_REJECTED}
 
 
-@frappe.whitelist()
-def withdraw_issue(asset_repair):
+def withdraw_for(kind, asset_repair):
     """The storekeeper takes back an issue that is still pending (or clears one
     the receiver rejected). Nothing is posted."""
-    _check_page_access()
-    row = _load_pending(asset_repair, statuses=(ACK_PENDING, ACK_REJECTED))
+    _check_page_access(kind)
+    row = _load_pending(asset_repair, statuses=(ACK_PENDING, ACK_REJECTED), kind=kind)
     if row.owner != frappe.session.user and not _is_manager():
         frappe.throw(_("Only the person who raised {0} can withdraw it").format(asset_repair),
                      frappe.PermissionError)
@@ -643,8 +763,67 @@ def withdraw_issue(asset_repair):
         "custom_ack_remarks": f"Withdrawn by {_full_name(frappe.session.user)}",
     })
     if row.custom_ack_status == ACK_PENDING:
-        _notify([row.custom_receiver], "Needle / sinker issue withdrawn",
+        _notify([row.custom_receiver], f"{kind.what_one} issue withdrawn",
                 f"{asset_repair} for {row.custom_workstation} was withdrawn — no need to acknowledge it.",
                 workstation=row.custom_workstation, ref=("Asset Repair", asset_repair),
-                tag=f"spares-ack:{asset_repair}")
+                tag=f"{kind.tag}:{asset_repair}", kind=kind)
     return {"asset_repair": asset_repair, "status": ACK_WITHDRAWN}
+
+
+# ── Needle / Sinker Issue page (whitelisted) ──────────────────────────────
+
+@frappe.whitelist()
+def get_setup():
+    return setup_for(NEEDLE)
+
+
+@frappe.whitelist()
+def get_spare_stock(warehouse=None):
+    return stock_for(NEEDLE, warehouse)
+
+
+@frappe.whitelist()
+def search_assets(txt=None):
+    return search_assets_for(NEEDLE, txt)
+
+
+@frappe.whitelist()
+def link_asset(workstation, asset):
+    return link_asset_for(NEEDLE, workstation, asset)
+
+
+@frappe.whitelist()
+def get_recent_issues(workstation=None, limit=15):
+    return recent_for(NEEDLE, workstation, limit)
+
+
+@frappe.whitelist()
+def search_receivers(txt=None):
+    return receivers_for(NEEDLE, txt)
+
+
+@frappe.whitelist()
+def issue_spares(workstation, items, receiver=None, asset=None, reason=None, remarks=None, failure_date=None,
+                 warehouse=None):
+    return issue_for(NEEDLE, workstation, items, receiver=receiver, asset=asset, reason=reason,
+                     remarks=remarks, failure_date=failure_date, warehouse=warehouse)
+
+
+@frappe.whitelist()
+def get_pending_issues(workstation=None):
+    return pending_for(NEEDLE, workstation)
+
+
+@frappe.whitelist()
+def acknowledge_issue(asset_repair):
+    return acknowledge_for(NEEDLE, asset_repair)
+
+
+@frappe.whitelist()
+def reject_issue(asset_repair, remarks=None):
+    return reject_for(NEEDLE, asset_repair, remarks)
+
+
+@frappe.whitelist()
+def withdraw_issue(asset_repair):
+    return withdraw_for(NEEDLE, asset_repair)

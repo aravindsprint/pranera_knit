@@ -30,6 +30,7 @@ PAGES = [
     ("vehicle-gate-entry", "Vehicle Gate Entry", "/knit-app/vehicle-gate-entry", "Production"),
     ("loading-scan", "Loading Scan", "/knit-app/loading-scan", "Production"),
     ("spares-issue", "Needle / Sinker Issue", "/knit-app/spares-issue", "Production"),
+    ("oil-issue", "Oil Issue", "/knit-app/oil-issue", "Production"),
     ("needle-capacity", "Needle / Sinker Capacity", "/knit-app/needle-capacity", "Production"),
     ("knit-down", "Fabric Knit Down", "/knit-app/knit-down", "Production"),
     ("collar-cuff-knit-down", "Collar Cuff Knit Down", "/knit-app/collar-cuff-knit-down", "Production"),

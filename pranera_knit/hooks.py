@@ -171,6 +171,8 @@ fixtures = [
                     # Needle / Sinker Issue page (api/spares_issue.py)
                     "Workstation-custom_asset",
                     "Asset Repair-custom_workstation",
+                    # Oil Issue page shares the flow (api/oil_issue.py)
+                    "Asset Repair-custom_issue_type",
                     # Receiver acknowledgement on the same page
                     "Asset Repair-custom_receiver",
                     "Asset Repair-custom_ack_status",
