@@ -45,6 +45,7 @@ const routes = [
   { path: '/knit-app/loading-scan', component: () => import('@/pages/loading-scan/LoadingScanPage.vue') },
   { path: '/knit-app/outward-request', component: () => import('@/pages/outward-request/OutwardRequestPage.vue') },
   { path: '/knit-app/spares-issue', component: () => import('@/pages/spares-issue/SparesIssuePage.vue') },
+  { path: '/knit-app/oil-issue', component: () => import('@/pages/oil-issue/OilIssuePage.vue') },
   { path: '/knit-app/needle-capacity', component: () => import('@/pages/needle-capacity/NeedleCapacityPage.vue') },
   { path: '/knit-app/knit-down', component: () => import('@/pages/knit-down/KnitDownPage.vue'), props: { knitType: 'Fabric' } },
   { path: '/knit-app/collar-cuff-knit-down', component: () => import('@/pages/knit-down/KnitDownPage.vue'), props: { knitType: 'Collar Cuff' } },

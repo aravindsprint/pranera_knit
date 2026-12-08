@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <AppHeader title="Needle / Sinker Issue" active="spares-issue" :username="auth.username" :designation="auth.designation" :show-back="true" />
+    <AppHeader :title="K.title" :active="K.active" :username="auth.username" :designation="auth.designation" :show-back="true" />
 
     <div class="page-content si">
 
@@ -41,7 +41,7 @@
               <span class="muted small">{{ fmtDate(p.creation) }}</span>
             </div>
             <div class="recent__items">
-              <span v-for="it in p.items" :key="it.item_code" class="chip chip--muted">{{ shortCode(it.item_code) }} × {{ fmtQty(it.qty) }}</span>
+              <span v-for="it in p.items" :key="it.item_code" class="chip chip--muted">{{ shortCode(it.item_code) }} × {{ fmtQty(it.qty) }}{{ uomSuffix(it.uom) }}</span>
             </div>
             <div class="muted small">From {{ p.issued_by }} · {{ p.name }} · ₹{{ fmtMoney(p.total_value) }}</div>
             <div v-if="rejecting === p.name" class="ack__reject">
@@ -77,7 +77,7 @@
               <span class="status" :class="'status--' + p.custom_ack_status.toLowerCase()">{{ p.custom_ack_status }}</span>
             </div>
             <div class="recent__items">
-              <span v-for="it in p.items" :key="it.item_code" class="chip chip--muted">{{ shortCode(it.item_code) }} × {{ fmtQty(it.qty) }}</span>
+              <span v-for="it in p.items" :key="it.item_code" class="chip chip--muted">{{ shortCode(it.item_code) }} × {{ fmtQty(it.qty) }}{{ uomSuffix(it.uom) }}</span>
             </div>
             <div class="muted small">{{ p.name }} · {{ fmtDate(p.creation) }}</div>
             <div v-if="p.custom_ack_status === 'Rejected' && p.custom_ack_remarks" class="ack__reason">
@@ -133,7 +133,7 @@
         <!-- ── 2. Items ── -->
         <div class="card" :class="{ 'card--dim': !machineRow }">
           <div class="section-title section-title--row">
-            <span>2 · Needles / Sinkers</span>
+            <span>2 · {{ K.itemsTitle }}</span>
             <button class="btn-icon" :disabled="stockLoading" title="Refresh stock" @click="loadStock">
               <i class="pi" :class="stockLoading ? 'pi-spin pi-spinner' : 'pi-refresh'"></i>
             </button>
@@ -150,14 +150,14 @@
           </div>
 
           <div class="filters">
-            <input v-model="search" class="form-input" type="search" placeholder="Search needle no., item code…" />
-            <div class="segmented">
-              <button v-for="k in ['All', 'Needle', 'Sinker']" :key="k" class="segmented__btn" :class="{ 'segmented__btn--active': kind === k }" @click="kind = k">{{ k }}</button>
+            <input v-model="search" class="form-input" type="search" :placeholder="K.searchPlaceholder" />
+            <div v-if="K.kinds" class="segmented">
+              <button v-for="k in K.kinds" :key="k" class="segmented__btn" :class="{ 'segmented__btn--active': kind === k }" @click="kind = k">{{ k }}</button>
             </div>
           </div>
 
           <div v-if="stockError" class="alert alert-error"><i class="pi pi-exclamation-triangle"></i> {{ stockError }}</div>
-          <div v-else-if="!filteredStock.length && !stockLoading" class="muted empty">No matching needles / sinkers in stock.</div>
+          <div v-else-if="!filteredStock.length && !stockLoading" class="muted empty">{{ K.emptyStock }}</div>
 
           <div class="stock-list">
             <div v-for="it in filteredStock" :key="it.item_code" class="stock-row" :class="{ 'stock-row--in': cart[it.item_code] }">
@@ -173,7 +173,7 @@
                 <div class="stock-row__qty">{{ fmtQty(it.qty) }} <small>{{ it.stock_uom }}</small></div>
                 <div v-if="cart[it.item_code]" class="stepper">
                   <button @click="step(it.item_code, -1)"><i class="pi pi-minus"></i></button>
-                  <input v-model.number="cart[it.item_code]" type="number" inputmode="numeric" min="1" :max="it.qty" @blur="clampQty(it.item_code)" />
+                  <input v-model.number="cart[it.item_code]" type="number" :inputmode="K.whole ? 'numeric' : 'decimal'" :min="K.whole ? 1 : 0.001" :step="K.whole ? 1 : 'any'" :max="it.qty" @blur="clampQty(it.item_code)" />
                   <button @click="step(it.item_code, 1)"><i class="pi pi-plus"></i></button>
                 </div>
                 <button v-else class="btn btn-outline btn-add" :disabled="!machineRow" @click="addItem(it.item_code)">Add</button>
@@ -189,19 +189,19 @@
             <button v-for="r in setup.reasons" :key="r" class="chip chip--btn" :class="{ 'chip--active': reason === r }" @click="reason = r">{{ r }}</button>
           </div>
           <label class="form-label" style="margin-top:12px">Remarks</label>
-          <textarea v-model="remarks" class="form-input" rows="2" placeholder="Track, feeder, what happened… (optional)"></textarea>
+          <textarea v-model="remarks" class="form-input" rows="2" :placeholder="K.remarksPlaceholder"></textarea>
 
           <label class="form-label" style="margin-top:12px">Receiver</label>
-          <AutoComplete v-model="receiver" :options="receiverOptions" placeholder="Who is taking the needles / sinkers?" />
+          <AutoComplete v-model="receiver" :options="receiverOptions" :placeholder="K.receiverPlaceholder" />
           <div class="muted small" style="margin-top:4px">They acknowledge on their own login; stock is issued only then.</div>
 
           <div v-if="cartRows.length" class="summary">
             <div v-for="r in cartRows" :key="r.item_code" class="summary__row">
               <span>{{ shortCode(r.item_code) }}</span>
-              <span>{{ r.qty }} × ₹{{ fmtMoney(r.rate) }}</span>
+              <span>{{ fmtQty(r.qty) }}{{ uomSuffix(r.uom) }} × ₹{{ fmtMoney(r.rate) }}</span>
               <button class="btn-icon" title="Remove" @click="removeItem(r.item_code)"><i class="pi pi-times"></i></button>
             </div>
-            <div class="summary__total"><span>{{ totalQty }} pcs</span><span>₹{{ fmtMoney(totalValue) }}</span></div>
+            <div class="summary__total"><span>{{ totalLabel }}</span><span>₹{{ fmtMoney(totalValue) }}</span></div>
           </div>
 
           <div v-if="submitError" class="alert alert-error" style="margin-top:12px"><i class="pi pi-exclamation-triangle"></i> {{ submitError }}</div>
@@ -216,14 +216,14 @@
         <div v-if="machineRow" class="card">
           <div class="section-title">Recent issues · {{ machine }}</div>
           <div v-if="recentLoading" class="muted small"><i class="pi pi-spin pi-spinner"></i> Loading…</div>
-          <div v-else-if="!recent.length" class="muted small">No needle / sinker issues recorded for this machine yet.</div>
+          <div v-else-if="!recent.length" class="muted small">{{ K.recentEmpty }}</div>
           <div v-for="r in recent" :key="r.name" class="recent">
             <div class="recent__top">
               <b>{{ r.name }}</b>
               <span class="muted small">{{ fmtDate(r.completion_date) }}</span>
             </div>
             <div class="recent__items">
-              <span v-for="it in r.items" :key="it.item_code" class="chip chip--muted">{{ shortCode(it.item_code) }} × {{ fmtQty(it.qty) }}</span>
+              <span v-for="it in r.items" :key="it.item_code" class="chip chip--muted">{{ shortCode(it.item_code) }} × {{ fmtQty(it.qty) }}{{ uomSuffix(it.uom) }}</span>
             </div>
             <div class="muted small">{{ r.issued_by }}<span v-if="r.received_by"> → {{ r.received_by }} <i class="pi pi-check-circle ok"></i></span><span v-if="r.stock_entry"> · {{ r.stock_entry }}</span> · ₹{{ fmtMoney(r.total_repair_cost) }}</div>
           </div>
@@ -238,7 +238,7 @@
         <div class="muted small">Asset {{ machineRow?.asset }} · {{ reason }}</div>
         <div class="sheet__list">
           <div v-for="r in cartRows" :key="r.item_code" class="summary__row">
-            <span>{{ shortCode(r.item_code) }}</span><b>{{ r.qty }} pcs</b>
+            <span>{{ shortCode(r.item_code) }}</span><b>{{ fmtQty(r.qty) }} {{ r.uom || 'pcs' }}</b>
           </div>
         </div>
         <div class="muted small">This saves the issue as pending. {{ receiverName }} has to acknowledge it on their login; only then are the Asset Repair and the Material Issue from {{ setup.source_warehouse }} posted. You can withdraw it until then.</div>
@@ -257,13 +257,34 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import {
-  getSparesIssueSetup, getSpareStock, searchMachineAssets, linkMachineAsset,
-  getRecentSpareIssues, issueSpares, searchSpareReceivers, getPendingSpareIssues,
-  acknowledgeSpareIssue, rejectSpareIssue, withdrawSpareIssue,
-} from '@/api/frappe'
+import { issueApi } from '@/api/frappe'
 import AppHeader from '@/components/AppHeader.vue'
 import AutoComplete from '@/components/AutoComplete.vue'
+
+// One page for both issue flows: kind 'needle' (Needle / Sinker Issue) and
+// 'oil' (Oil Issue). Same steps and acknowledgement; only the items, wording
+// and quantity rules differ (oil can be issued in decimals, e.g. 1.5 Litre).
+const props = defineProps({ kind: { type: String, default: 'needle' } })
+const KINDS = {
+  needle: {
+    title: 'Needle / Sinker Issue', active: 'spares-issue', itemsTitle: 'Needles / Sinkers',
+    searchPlaceholder: 'Search needle no., item code…', kinds: ['All', 'Needle', 'Sinker'],
+    emptyStock: 'No matching needles / sinkers in stock.', addFirst: 'Add at least one needle / sinker.',
+    remarksPlaceholder: 'Track, feeder, what happened… (optional)',
+    receiverPlaceholder: 'Who is taking the needles / sinkers?',
+    recentEmpty: 'No needle / sinker issues recorded for this machine yet.', whole: true,
+  },
+  oil: {
+    title: 'Oil Issue', active: 'oil-issue', itemsTitle: 'Oil',
+    searchPlaceholder: 'Search oil, item code…', kinds: null,
+    emptyStock: 'No matching oil in stock.', addFirst: 'Add at least one oil.',
+    remarksPlaceholder: 'Oiler / feeders, what happened… (optional)',
+    receiverPlaceholder: 'Who is taking the oil?',
+    recentEmpty: 'No oil issues recorded for this machine yet.', whole: false,
+  },
+}
+const K = KINDS[props.kind] || KINDS.needle
+const api = issueApi(props.kind)
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -332,16 +353,21 @@ const filteredStock = computed(() => {
 })
 const cartRows = computed(() => Object.entries(cart)
   .filter(([, q]) => Number(q) > 0)
-  .map(([code, q]) => ({ item_code: code, qty: Number(q), rate: stockByCode.value[code]?.valuation_rate || 0 })))
+  .map(([code, q]) => ({ item_code: code, qty: Number(q), rate: stockByCode.value[code]?.valuation_rate || 0, uom: stockByCode.value[code]?.stock_uom || '' })))
 const totalQty = computed(() => cartRows.value.reduce((s, r) => s + r.qty, 0))
+const totalLabel = computed(() => {
+  if (K.whole) return `${fmtQty(totalQty.value)} pcs`
+  const uoms = [...new Set(cartRows.value.map(r => r.uom))]
+  return uoms.length === 1 ? `${fmtQty(totalQty.value)} ${uoms[0]}` : `${cartRows.value.length} items`
+})
 const totalValue = computed(() => cartRows.value.reduce((s, r) => s + r.qty * r.rate, 0))
 const blockReason = computed(() => {
   if (!setup.can_issue) return 'No permission to issue.'
   if (!machineRow.value) return 'Select a machine.'
   if (!machineRow.value.asset) return 'Link the machine to its asset first.'
-  if (!cartRows.value.length) return 'Add at least one needle / sinker.'
-  if (cartRows.value.some(r => r.qty > (stockByCode.value[r.item_code]?.qty || 0) || r.qty !== Math.floor(r.qty)))
-    return 'A quantity is more than the stock, or not a whole number.'
+  if (!cartRows.value.length) return K.addFirst
+  if (cartRows.value.some(r => r.qty > (stockByCode.value[r.item_code]?.qty || 0) || (K.whole && r.qty !== Math.floor(r.qty))))
+    return K.whole ? 'A quantity is more than the stock, or not a whole number.' : 'A quantity is more than the stock.'
   if (!reason.value) return 'Pick a reason.'
   if (!receiver.value) return 'Pick the receiver who will acknowledge.'
   return ''
@@ -351,7 +377,7 @@ const canSubmit = computed(() => !blockReason.value && !submitting.value)
 // ── loading ──
 onMounted(async () => {
   try {
-    Object.assign(setup, await getSparesIssueSetup())
+    Object.assign(setup, await api.getSetup())
     reason.value = setup.reasons[0] || ''
   } catch (e) {
     setupError.value = e.message
@@ -360,8 +386,8 @@ onMounted(async () => {
   }
   loadStock()
   loadPending()
-  searchMachineAssets().then(a => { assets.value = a }).catch(() => {})
-  searchSpareReceivers().then(u => { receivers.value = u }).catch(() => {})
+  api.searchAssets().then(a => { assets.value = a }).catch(() => {})
+  api.searchReceivers().then(u => { receivers.value = u }).catch(() => {})
   const q = String(route.query.machine || '').toUpperCase()
   if (q && setup.machines.some(m => m.workstation === q)) { machine.value = q; onMachinePicked(q) }
 })
@@ -370,7 +396,7 @@ async function loadStock() {
   stockLoading.value = true
   stockError.value = ''
   try {
-    stock.value = (await getSpareStock(setup.source_warehouse)).items || []
+    stock.value = (await api.getStock(setup.source_warehouse)).items || []
   } catch (e) {
     stockError.value = e.message
   } finally {
@@ -380,7 +406,7 @@ async function loadStock() {
 
 async function loadPending() {
   try {
-    const r = await getPendingSpareIssues()
+    const r = await api.getPending()
     pending.for_me = r.for_me || []
     pending.sent_by_me = r.sent_by_me || []
   } catch {
@@ -392,7 +418,7 @@ async function loadRecent() {
   if (!machine.value) { recent.value = []; frequentItems.value = []; return }
   recentLoading.value = true
   try {
-    const r = await getRecentSpareIssues(machine.value)
+    const r = await api.getRecent(machine.value)
     recent.value = r.issues || []
     frequentItems.value = r.frequent_items || []
   } catch {
@@ -420,7 +446,7 @@ async function doLinkAsset() {
   linking.value = true
   submitError.value = ''
   try {
-    const r = await linkMachineAsset(machineRow.value.workstation, assetPick.value)
+    const r = await api.linkAsset(machineRow.value.workstation, assetPick.value)
     Object.assign(machineRow.value, { asset: r.asset, asset_name: r.asset_name })
     assets.value.forEach(a => {
       if (a.linked_workstation === r.workstation) a.linked_workstation = null
@@ -438,18 +464,19 @@ async function doLinkAsset() {
 // ── cart ──
 function addItem(code) {
   if (!machineRow.value || !stockByCode.value[code]) return
-  if (!cart[code]) cart[code] = 1
+  if (!cart[code]) cart[code] = Math.min(1, stockByCode.value[code].qty)
 }
 function removeItem(code) { delete cart[code] }
 function step(code, d) {
   const max = stockByCode.value[code]?.qty || 0
-  const next = (Number(cart[code]) || 0) + d
+  const next = Math.round(((Number(cart[code]) || 0) + d) * 1000) / 1000
   if (next <= 0) return removeItem(code)
   cart[code] = Math.min(next, max)
 }
 function clampQty(code) {
   const max = stockByCode.value[code]?.qty || 0
-  let v = Math.floor(Number(cart[code]) || 0)
+  const n = Number(cart[code]) || 0
+  let v = K.whole ? Math.floor(n) : Math.round(n * 1000) / 1000
   if (v <= 0) return removeItem(code)
   cart[code] = Math.min(v, max)
 }
@@ -459,7 +486,7 @@ async function submit() {
   submitting.value = true
   submitError.value = ''
   try {
-    const r = await issueSpares({
+    const r = await api.issue({
       workstation: machineRow.value.workstation,
       asset: machineRow.value.asset,
       items: cartRows.value.map(r => ({ item_code: r.item_code, qty: r.qty })),
@@ -496,7 +523,7 @@ async function runAck(p, kind, fn) {
 }
 
 async function doAcknowledge(p) {
-  const r = await runAck(p, 'ack', () => acknowledgeSpareIssue(p.name))
+  const r = await runAck(p, 'ack', () => api.acknowledge(p.name))
   if (!r) return
   result.value = r
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -511,25 +538,26 @@ function startReject(p) {
 }
 
 async function doReject(p) {
-  const r = await runAck(p, 'reject', () => rejectSpareIssue(p.name, rejectRemarks.value.trim()))
+  const r = await runAck(p, 'reject', () => api.reject(p.name, rejectRemarks.value.trim()))
   if (!r) return
   rejecting.value = ''
   loadPending()
 }
 
 async function doWithdraw(p) {
-  const r = await runAck(p, 'withdraw', () => withdrawSpareIssue(p.name))
+  const r = await runAck(p, 'withdraw', () => api.withdraw(p.name))
   if (r) loadPending()
 }
 
 // ── formatting ──
 function shortCode(code) {
-  return String(code).replace('SPARES/KNIT MAC ', '')
+  return String(code).replace('SPARES/KNIT MAC ', '').replace(/^CHEM\d+\//, '')
 }
 function machineGroup(ws) {
   const p = String(ws).slice(0, 2).toUpperCase()
   return p === 'SJ' ? 'Single Jersey' : p === 'IL' ? 'Interlock' : p === 'FK' ? 'Flat / Collar' : ''
 }
+function uomSuffix(u) { return !K.whole && u ? ` ${u}` : '' }
 function fmtQty(n) { return (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }) }
 function fmtMoney(n) { return (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
 function fmtDate(d) {
@@ -592,6 +620,7 @@ function fmtDate(d) {
 .kind { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 6px; }
 .kind--needle { background: var(--blue-100); color: var(--blue-600); }
 .kind--sinker { background: var(--amber-100); color: var(--amber-600); }
+.kind--oil { background: var(--amber-100); color: #92400e; }
 .kind--batch { background: var(--slate-100); color: var(--slate-500); }
 
 .stepper { display: flex; align-items: center; border: 1.5px solid var(--green-700); border-radius: 10px; overflow: hidden; }

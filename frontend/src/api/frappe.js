@@ -879,42 +879,47 @@ export const searchBatchesForItem = (itemCode, txt, { workOrder, purchaseOrder }
 // pranera_knit/api/spares_issue.py — issues spares to a machine as an Asset
 // Repair (stock consumption). It stays a draft until the receiver acknowledges;
 // then it's submitted and ERPNext posts the Material Issue.
-const SPARES_API = 'pranera_knit.api.spares_issue'
+// The Oil Issue page (pranera_knit/api/oil_issue.py) has the same methods;
+// issueApi('oil') returns them for that page.
+const ISSUE_APIS = {
+  needle: { base: 'pranera_knit.api.spares_issue', stock: 'get_spare_stock', issue: 'issue_spares' },
+  oil: { base: 'pranera_knit.api.oil_issue', stock: 'get_stock', issue: 'issue_oil' },
+}
 
-export const getSparesIssueSetup = () =>
-  call(`${SPARES_API}.get_setup`).then(r => r.message)
+export function issueApi(kind = 'needle') {
+  const { base, stock, issue } = ISSUE_APIS[kind] || ISSUE_APIS.needle
+  return {
+    getSetup: () => call(`${base}.get_setup`).then(r => r.message),
+    getStock: (warehouse) => call(`${base}.${stock}`, { warehouse: warehouse || undefined }).then(r => r.message),
+    searchAssets: (txt) => call(`${base}.search_assets`, { txt: txt || undefined }).then(r => r.message || []),
+    linkAsset: (workstation, asset) => call(`${base}.link_asset`, { workstation, asset }).then(r => r.message),
+    getRecent: (workstation) =>
+      call(`${base}.get_recent_issues`, { workstation: workstation || undefined }).then(r => r.message),
+    // Saves the issue as PENDING for `receiver`; stock moves only when they acknowledge.
+    issue: (payload) => call(`${base}.${issue}`, payload).then(r => r.message),
+    searchReceivers: (txt) => call(`${base}.search_receivers`, { txt: txt || undefined }).then(r => r.message || []),
+    getPending: (workstation) =>
+      call(`${base}.get_pending_issues`, { workstation: workstation || undefined })
+        .then(r => r.message || { for_me: [], sent_by_me: [] }),
+    acknowledge: (assetRepair) => call(`${base}.acknowledge_issue`, { asset_repair: assetRepair }).then(r => r.message),
+    reject: (assetRepair, remarks) =>
+      call(`${base}.reject_issue`, { asset_repair: assetRepair, remarks }).then(r => r.message),
+    withdraw: (assetRepair) => call(`${base}.withdraw_issue`, { asset_repair: assetRepair }).then(r => r.message),
+  }
+}
 
-export const getSpareStock = (warehouse) =>
-  call(`${SPARES_API}.get_spare_stock`, { warehouse: warehouse || undefined }).then(r => r.message)
-
-export const searchMachineAssets = (txt) =>
-  call(`${SPARES_API}.search_assets`, { txt: txt || undefined }).then(r => r.message || [])
-
-export const linkMachineAsset = (workstation, asset) =>
-  call(`${SPARES_API}.link_asset`, { workstation, asset }).then(r => r.message)
-
-export const getRecentSpareIssues = (workstation) =>
-  call(`${SPARES_API}.get_recent_issues`, { workstation: workstation || undefined }).then(r => r.message)
-
-// Saves the issue as PENDING for `receiver`; stock moves only when they acknowledge.
-export const issueSpares = (payload) =>
-  call(`${SPARES_API}.issue_spares`, payload).then(r => r.message)
-
-export const searchSpareReceivers = (txt) =>
-  call(`${SPARES_API}.search_receivers`, { txt: txt || undefined }).then(r => r.message || [])
-
-export const getPendingSpareIssues = (workstation) =>
-  call(`${SPARES_API}.get_pending_issues`, { workstation: workstation || undefined })
-    .then(r => r.message || { for_me: [], sent_by_me: [] })
-
-export const acknowledgeSpareIssue = (assetRepair) =>
-  call(`${SPARES_API}.acknowledge_issue`, { asset_repair: assetRepair }).then(r => r.message)
-
-export const rejectSpareIssue = (assetRepair, remarks) =>
-  call(`${SPARES_API}.reject_issue`, { asset_repair: assetRepair, remarks }).then(r => r.message)
-
-export const withdrawSpareIssue = (assetRepair) =>
-  call(`${SPARES_API}.withdraw_issue`, { asset_repair: assetRepair }).then(r => r.message)
+const needleIssue = issueApi('needle')
+export const getSparesIssueSetup = needleIssue.getSetup
+export const getSpareStock = needleIssue.getStock
+export const searchMachineAssets = needleIssue.searchAssets
+export const linkMachineAsset = needleIssue.linkAsset
+export const getRecentSpareIssues = needleIssue.getRecent
+export const issueSpares = needleIssue.issue
+export const searchSpareReceivers = needleIssue.searchReceivers
+export const getPendingSpareIssues = needleIssue.getPending
+export const acknowledgeSpareIssue = needleIssue.acknowledge
+export const rejectSpareIssue = needleIssue.reject
+export const withdrawSpareIssue = needleIssue.withdraw
 
 // Batch dropdown on an Outward Request row: one option per (batch, warehouse)
 // with stock_qty / reserved_qty / available_qty / unallocated_qty and the

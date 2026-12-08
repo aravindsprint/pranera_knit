@@ -11,6 +11,7 @@ export const PAGES = [
   { key: 'vehicle-gate-entry',  label: 'Vehicle Gate Entry',  icon: '🚛', path: '/knit-app/vehicle-gate-entry',  section: 'PRODUCTION' },
   { key: 'loading-scan',        label: 'Loading Scan',        icon: '🔍', path: '/knit-app/loading-scan',        section: 'PRODUCTION' },
   { key: 'spares-issue',        label: 'Needle / Sinker Issue', icon: '🪡', path: '/knit-app/spares-issue',      section: 'PRODUCTION' },
+  { key: 'oil-issue',           label: 'Oil Issue',           icon: '🛢️', path: '/knit-app/oil-issue',           section: 'PRODUCTION' },
   { key: 'needle-capacity',     label: 'Needle / Sinker Capacity', icon: '📐', path: '/knit-app/needle-capacity', section: 'PRODUCTION' },
   { key: 'knit-down',           label: 'Fabric Knit Down',    icon: '🧵', path: '/knit-app/knit-down',           section: 'PRODUCTION' },
   { key: 'collar-cuff-knit-down', label: 'Collar Cuff Knit Down', icon: '👔', path: '/knit-app/collar-cuff-knit-down', section: 'PRODUCTION' },
