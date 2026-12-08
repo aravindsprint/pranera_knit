@@ -67,7 +67,7 @@
             <!-- Read view -->
             <template v-if="editing !== m.workstation && (open[m.workstation] || m.total_required > 0 || search)">
               <div v-if="m.items.length" class="rows">
-                <div class="rows__head"><span>Track</span><span>Needle / Sinker</span><span>Capacity</span><span>Target</span><span>Stock</span><span>Required</span></div>
+                <div class="rows__head"><span>{{ m.is_flat ? 'Bed' : 'Track' }}</span><span>{{ m.is_flat ? 'Needle' : 'Needle / Sinker' }}</span><span>Capacity</span><span>Target</span><span>Stock</span><span>Required</span></div>
                 <div v-for="r in m.items" :key="r.name" class="rows__row" :class="{ 'rows__row--short': r.required_qty > 0 }">
                   <span class="trk">{{ trackLabel(r) }}</span>
                   <span class="nd"><b>{{ shortName(r.item_name) }}</b><small>{{ shortCode(r.item_code) }}</small></span>
@@ -99,10 +99,14 @@
               <div class="erows">
                 <div v-for="(r, i) in draft.items" :key="r._key" class="erow">
                   <template v-if="data.can_edit_setup">
-                    <select v-model="r.section" class="form-input form-input--sm" @change="onSection(r)">
-                      <option v-for="s in SECTIONS" :key="s" :value="s">{{ s }}</option>
+                    <select v-model="r.section" class="form-input form-input--sm" :disabled="m.is_flat" @change="onSection(r)">
+                      <option v-for="s in sectionsFor(m)" :key="s" :value="s">{{ s }}</option>
                     </select>
-                    <select v-model.number="r.track" class="form-input form-input--sm" :disabled="r.section === 'Sinker'">
+                    <select v-if="r.section === 'Bed'" v-model.number="r.track" class="form-input form-input--sm">
+                      <option :value="0" disabled>Bed</option>
+                      <option v-for="(label, t) in BEDS" :key="t" :value="Number(t)">{{ label }}</option>
+                    </select>
+                    <select v-else v-model.number="r.track" class="form-input form-input--sm" :disabled="r.section === 'Sinker'">
                       <option :value="0" disabled>Track</option>
                       <option v-for="t in [1, 2, 3, 4]" :key="t" :value="t">Track {{ t }}</option>
                     </select>
@@ -121,7 +125,10 @@
                   <button v-if="data.can_edit_setup" class="btn-row" title="Remove row" @click="draft.items.splice(i, 1)"><i class="pi pi-times"></i></button>
                 </div>
               </div>
-              <div v-if="data.can_edit_setup" class="edit__add">
+              <div v-if="data.can_edit_setup && m.is_flat" class="edit__add">
+                <button class="btn-link" @click="addRow('Bed')"><i class="pi pi-plus"></i> Bed needle</button>
+              </div>
+              <div v-else-if="data.can_edit_setup" class="edit__add">
                 <button class="btn-link" @click="addRow('Cylinder')"><i class="pi pi-plus"></i> Cylinder track</button>
                 <button class="btn-link" @click="addRow('Dial')"><i class="pi pi-plus"></i> Dial track</button>
                 <button class="btn-link" @click="addRow('Sinker')"><i class="pi pi-plus"></i> Sinker</button>
@@ -179,6 +186,10 @@ const auth = useAuthStore()
 const VIEWS = [{ key: 'machines', label: 'By machine' }, { key: 'items', label: 'By needle / sinker' }]
 const FILTERS = [{ key: 'all', label: 'All' }, { key: 'short', label: 'Stock required' }, { key: 'unset', label: 'Not set up' }]
 const SECTIONS = ['Cylinder', 'Dial', 'Sinker']
+// Flat knitting machines (FK..) have two needle beds and no sinkers.
+// On a Bed row the track is the bed.
+const FLAT_SECTIONS = ['Bed']
+const BEDS = { 1: 'Low bed (front)', 2: 'High bed (back)' }
 
 const data = ref(null)
 const loading = ref(false)
@@ -252,7 +263,8 @@ async function startEdit(m) {
     items: m.items.map(r => ({ ...r, _key: ++keySeq })),
   }
   if (!m.items.length && data.value.can_edit_setup) {
-    draft.value.items.push(blankRow('Cylinder', 1), blankRow('Sinker', 0))
+    if (m.is_flat) draft.value.items.push(blankRow('Bed', 1), blankRow('Bed', 2))
+    else draft.value.items.push(blankRow('Cylinder', 1), blankRow('Sinker', 0))
   }
   editing.value = m.workstation
   if (data.value.can_edit_setup && !spareItems.value.length) {
@@ -263,9 +275,11 @@ function cancelEdit() { editing.value = ''; saveError.value = '' }
 function blankRow(section, track) {
   return { _key: ++keySeq, name: null, section, track, item_code: '', capacity: null, current_stock: 0 }
 }
+function sectionsFor(m) { return m.is_flat ? FLAT_SECTIONS : SECTIONS }
 function addRow(section) {
   const used = draft.value.items.filter(r => r.section === section).map(r => r.track)
-  const track = section === 'Sinker' ? 0 : ([1, 2, 3, 4].find(t => !used.includes(t)) || 1)
+  const tracks = section === 'Bed' ? [1, 2] : [1, 2, 3, 4]
+  const track = section === 'Sinker' ? 0 : (tracks.find(t => !used.includes(t)) || 1)
   draft.value.items.push(blankRow(section, track))
 }
 function onSection(r) {
@@ -274,7 +288,13 @@ function onSection(r) {
   const kind = r.section === 'Sinker' ? 'Sinker' : 'Needle'
   if (r.item_code && kindOf(r.item_code) !== kind) r.item_code = ''
 }
-function kindOf(code) { return String(code).includes('/SINKER/') ? 'Sinker' : 'Needle' }
+// Codes look like "SPARES/KNIT MAC SINKER/002" ("SINKER" follows a space,
+// not a slash). Prefer the kind the server sent for the item.
+function kindOf(code) {
+  const known = spareItems.value.find(i => i.item_code === code)?.kind
+  if (known) return known
+  return /\bSINKER\s*\//i.test(String(code)) ? 'Sinker' : 'Needle'
+}
 function itemsFor(section) {
   const kind = section === 'Sinker' ? 'Sinker' : 'Needle'
   return spareItems.value.filter(i => i.kind === kind)
@@ -293,6 +313,7 @@ const draftError = computed(() => {
   for (const [i, r] of draft.value.items.entries()) {
     const n = i + 1
     if (!r.item_code) return `Row ${n}: pick a ${r.section === 'Sinker' ? 'sinker' : 'needle'}.`
+    if (r.section === 'Bed' && !BEDS[r.track]) return `Row ${n}: pick the bed.`
     if (r.section !== 'Sinker' && !(r.track >= 1 && r.track <= 4)) return `Row ${n}: pick a track.`
     if (!(Number(r.capacity) > 0)) return `Row ${n}: enter the capacity.`
     if (Number(r.current_stock) < 0) return `Row ${n}: stock can't be negative.`
@@ -328,6 +349,7 @@ async function save(m) {
 function machineCode(w) { return String(w || '').split('/')[0] }
 function trackLabel(r) {
   if (r.section === 'Sinker') return 'Sinker'
+  if (r.section === 'Bed') return r.track === 2 ? 'High bed' : 'Low bed'
   return `${r.section === 'Dial' ? 'Dial' : 'Cyl'} T${r.track}`
 }
 // "Pai Lung 28GG ... Needle 218932 Vo-LS™ 141.41 G 002 (GROZ-BECKERT)" → "218932 Vo-LS™ 141.41 G 002"
@@ -420,7 +442,7 @@ function fmtDate(d) { if (!d) return ''; const [y, mo, dd] = String(d).split('-'
 .edit { display: flex; flex-direction: column; gap: 10px; }
 .edit__top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .erows { display: flex; flex-direction: column; gap: 8px; }
-.erow { display: grid; grid-template-columns: 96px 92px minmax(0, 1fr) 84px 84px 64px 28px; gap: 6px; align-items: end; padding: 8px; background: #f8fafc; border-radius: 10px; }
+.erow { display: grid; grid-template-columns: 96px 116px minmax(0, 1fr) 84px 84px 64px 28px; gap: 6px; align-items: end; padding: 8px; background: #f8fafc; border-radius: 10px; }
 .erow__num { display: flex; flex-direction: column; gap: 2px; }
 .erow__num small, .erow__req small { font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700; }
 .erow__req { display: flex; flex-direction: column; font-weight: 800; font-size: 15px; text-align: right; padding-bottom: 6px; }

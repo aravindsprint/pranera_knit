@@ -315,12 +315,15 @@ export async function updateDoc(doctype, name, doc) {
 }
 
 // ── Domain helpers ────────────────────────────────────────────────────────
-export const getEmployeeDetails = (username) =>
-  getList('Employee', {
-    filters: [['Employee', 'user_id', '=', username]],
-    fields: ['*'],
-    limit: 1
-  })
+// The signed-in user's own Employee record, via a server method. Reading it
+// through /api/resource/Employee needed read permission on all Employees,
+// which operators don't have (PermissionError traceback on login). The
+// server always uses the session user, so `username` is ignored.
+export async function getEmployeeDetails(_username) {
+  const resp = await call('knit_get_my_employee', {})
+  const rows = resp?.message
+  return Array.isArray(rows) ? rows : (rows ? [rows] : [])
+}
 
 export const fetchJobCards = (username, designation, employeeId) => {
   const filters = [['Job Card', 'docstatus', '!=', 2]]
@@ -685,7 +688,7 @@ export const createPickOrder = (payload) =>
 // '^[0-9]+$'), enforced server-side — nothing to duplicate here.
 
 export const getPOItems = (purchaseOrder) =>
-  call('knit_get_po_items', { purchase_order: purchaseOrder }).then(r => r.message || [])
+  call('pranera_knit.api.order_rolls.get_po_items', { purchase_order: purchaseOrder }).then(r => r.message || [])
 
 export const getSOItems = (subcontractingOrder) =>
   call('knit_get_so_items', { subcontracting_order: subcontractingOrder }).then(r => r.message || [])

@@ -5,7 +5,9 @@ Whitelisted methods behind the knit-app "Needle / Sinker Capacity" page.
 
 Each knitting machine has one Machine Needle Setup: a row per needle track
 (Cylinder / Dial, track 1–4) or for its sinkers, with the capacity of that
-track and the spare stock counted for the machine. The spare stock it should
+track and the spare stock. Flat knitting machines (FK..) use "Bed" rows
+instead: track 1 = Low bed (front), 2 = High bed (back), needles only. Both
+kinds keep the spare stock counted for the machine. The spare stock it should
 keep is spare % × capacity; what's short is "required"
 (pranera_knit/needle_capacity.py).
 
@@ -33,7 +35,16 @@ from pranera_knit.page_access import denied_pages
 PAGE_KEY = "needle-capacity"
 DOCTYPE = "Machine Needle Setup"
 CHILD = "Machine Needle Setup Item"
-SECTIONS = ("Cylinder", "Dial", "Sinker")
+SECTIONS = ("Cylinder", "Dial", "Sinker", "Bed")
+CIRCULAR_SECTIONS = ("Cylinder", "Dial", "Sinker")
+# Flat knitting machines (FK..) have two needle beds and no sinkers. A "Bed"
+# row's track is the bed: 1 = Low bed (front), 2 = High bed (back).
+FLAT_SECTIONS = ("Bed",)
+BEDS = {1: "Low bed (front)", 2: "High bed (back)"}
+
+
+def _is_flat(workstation):
+    return (workstation or "").upper().startswith("FK")
 ROW_FIELDS = ["name", "parent", "idx", "section", "track", "item_code", "capacity",
               "current_stock"]
 
@@ -119,6 +130,7 @@ def _machines(only=None):
         out.append({
             "workstation": m["workstation"],
             "workstation_type": m.get("workstation_type"),
+            "is_flat": _is_flat(m["workstation"]),
             "is_setup": bool(s),
             "spare_percent": pct,
             "counted_on": str(s.counted_on) if s and s.counted_on else None,
@@ -212,20 +224,30 @@ def save_machine(workstation, items=None, spare_percent=None, counted_on=None, r
 
     if manager:
         rows = []
+        flat = _is_flat(workstation)
         for n, it in enumerate(items, start=1):
             code = (it.get("item_code") or "").strip()
-            section = it.get("section") or "Cylinder"
+            section = it.get("section") or ("Bed" if flat else "Cylinder")
             if not code.startswith(SPARE_ITEM_PREFIXES):
                 frappe.throw(_("Row {0}: {1} is not a knitting needle / sinker item").format(n, code or "—"))
-            if section not in SECTIONS:
-                frappe.throw(_("Row {0}: section must be Cylinder, Dial or Sinker").format(n))
-            if _kind(code) == "Sinker" and section != "Sinker":
-                section = "Sinker"
-            if _kind(code) == "Needle" and section == "Sinker":
-                frappe.throw(_("Row {0}: {1} is a needle — pick Cylinder or Dial").format(n, code))
-            track = 0 if section == "Sinker" else cint(it.get("track"))
-            if section != "Sinker" and not 1 <= track <= 4:
-                frappe.throw(_("Row {0}: track must be 1 to 4").format(n))
+            if flat:
+                if section not in FLAT_SECTIONS:
+                    frappe.throw(_("Row {0}: {1} is a flat knitting machine — use Bed").format(n, workstation))
+                if _kind(code) == "Sinker":
+                    frappe.throw(_("Row {0}: flat knitting machines take needles, not sinkers").format(n))
+                track = cint(it.get("track"))
+                if track not in BEDS:
+                    frappe.throw(_("Row {0}: pick Low bed (front) or High bed (back)").format(n))
+            else:
+                if section not in CIRCULAR_SECTIONS:
+                    frappe.throw(_("Row {0}: section must be Cylinder, Dial or Sinker").format(n))
+                if _kind(code) == "Sinker" and section != "Sinker":
+                    section = "Sinker"
+                if _kind(code) == "Needle" and section == "Sinker":
+                    frappe.throw(_("Row {0}: {1} is a needle — pick Cylinder or Dial").format(n, code))
+                track = 0 if section == "Sinker" else cint(it.get("track"))
+                if section != "Sinker" and not 1 <= track <= 4:
+                    frappe.throw(_("Row {0}: track must be 1 to 4").format(n))
             capacity = cint(it.get("capacity"))
             if capacity <= 0:
                 frappe.throw(_("Row {0}: capacity must be more than 0").format(n))
