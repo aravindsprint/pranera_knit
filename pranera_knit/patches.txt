@@ -32,3 +32,4 @@ pranera_knit.patches.v1_29.add_machine_status_email
 pranera_knit.patches.v1_30.add_needle_setup_bed_section
 pranera_knit.patches.v1_30.add_outward_request_batch
 pranera_knit.patches.v1_31.add_knitting_production_page
+pranera_knit.patches.v1_32.restore_material_transfer_work_order
