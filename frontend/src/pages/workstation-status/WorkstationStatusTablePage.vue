@@ -237,7 +237,10 @@ const singleUom = computed(() => new Set(rows.value.map(r => r.uom).filter(Boole
 
 const typeOptions = computed(() => ['All', ...new Set(machines.value.map(m => m.machine_type))])
 const stateOptions = computed(() => Object.entries(STATE_LABELS).map(([key, label]) => ({
-  key, label, count: machines.value.filter(m => m.state === key).length,
+  key, label,
+  // Count within the selected machine type, like the Machine Status tiles.
+  count: machines.value.filter(m => m.state === key &&
+    (typeFilter.value === 'All' || m.machine_type === typeFilter.value)).length,
 })))
 
 function rowClass(r) {
