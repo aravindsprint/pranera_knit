@@ -175,10 +175,17 @@ const stateLabel = s => STATE_LABELS[s] || s
 
 const typeOptions = computed(() => ['All', ...new Set(machines.value.map(m => m.machine_type))])
 
+// The KPI tiles count only the machines of the selected type
+// (Flat Knit / Interlock / Single Jersey), so they match the cards below.
+const typedMachines = computed(() => typeFilter.value === 'All'
+  ? machines.value
+  : machines.value.filter(m => m.machine_type === typeFilter.value))
+
 const kpis = computed(() => {
-  const count = s => machines.value.filter(m => m.state === s).length
+  const list = typedMachines.value
+  const count = s => list.filter(m => m.state === s).length
   return [
-    { key: 'all', label: 'Machines', count: machines.value.length },
+    { key: 'all', label: 'Machines', count: list.length },
     { key: 'running', label: 'Running', count: count('running') },
     { key: 'idle', label: 'Idle · Queued', count: count('idle') },
     { key: 'no_work_order', label: 'Idle · No WO', count: count('no_work_order') },
