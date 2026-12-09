@@ -61,6 +61,10 @@ doc_events = {
         # Needle / Sinker Issue page: the Material Issue ERPNext creates for
         # an app-raised Asset Repair gets the MI/<yy>/ series.
         "before_insert": "pranera_knit.spares_issue_events.set_material_issue_series",
+        # ERPNext v15.128 clears work_order on plain Material Transfers in
+        # before_validate; this handler's import patches that back (see
+        # pranera_knit/stock_entry_work_order.py).
+        "before_validate": "pranera_knit.stock_entry_work_order.before_validate",
         "on_submit": [
             "pranera_knit.roll_wise_pick_list_events.on_stock_entry_submit",
             "pranera_knit.outward_request_events.on_stock_entry_change",
