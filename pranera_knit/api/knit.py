@@ -75,14 +75,19 @@ def get_my_employee():
     user = frappe.session.user
     if user == "Guest":
         frappe.throw(_("Please log in"), frappe.AuthenticationError)
-    return frappe.get_all(
+    # Prefer an Active record, then the most recently modified. Sorted here:
+    # Frappe rejects SQL functions such as FIELD() in get_all's order_by
+    # ("Cannot use FIELD(status in order/group by", 9-Dec-2026).
+    rows = frappe.get_all(
         "Employee",
         filters={"user_id": user},
         fields=["name", "employee_name", "designation", "department",
                 "user_id", "status", "custom_can_access_knitting_app"],
-        order_by="FIELD(status, 'Active') DESC, modified DESC",
-        limit=1,
+        order_by="modified desc",
+        limit=20,
     )
+    rows.sort(key=lambda r: r.status != "Active")  # stable: keeps modified desc within each group
+    return rows[:1]
 
 
 # ── Job Cards ─────────────────────────────────────────────────────────────────
