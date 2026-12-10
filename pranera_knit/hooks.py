@@ -53,6 +53,9 @@ doc_events = {
         # Knitting job cards can't go to Work In Progress without an operator
         # (Employee) in the Time Logs table.
         "validate":      "pranera_knit.job_card_events.validate_operator_assigned",
+        # Loads the ERPNext v15.125+ transfer-check fix before Submit runs
+        # (see pranera_knit/job_card_transfer_check.py).
+        "on_submit":     "pranera_knit.job_card_transfer_check.load",
     },
     # Keeps each Roll's `warehouse` field in sync with where it actually
     # is after a Roll Wise Pick List transfer — scoped to only the Stock
@@ -136,6 +139,12 @@ doc_events = {
         "on_update": "pranera_knit.push.on_knit_down_update",
     },
 }
+
+# Load the Job Card transfer-check fix in every web request and background
+# job: Start (add_time_log) runs ERPNext's check outside any doc_event.
+# See pranera_knit/job_card_transfer_check.py.
+before_request = ["pranera_knit.job_card_transfer_check.load"]
+before_job = ["pranera_knit.job_card_transfer_check.load"]
 
 # ── Job Card / Work Order visibility restriction ──────────────────────────────
 # Knitting Supervisor / System Manager: everything. Fabric Knitting Supervisor:
