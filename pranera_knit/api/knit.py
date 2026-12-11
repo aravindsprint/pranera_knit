@@ -542,7 +542,28 @@ def save_roll_data(**kwargs):
             "Roll", roll_no, ["name", "job_card", "work_order"], as_dict=True
         )
 
-    if existing and existing.job_card and existing.job_card not in _job_card_lineage(job_card):
+    # FIX (Rolls 213496 / 213497, 10-Dec-2026): a roll WITHOUT a job card is
+    # not a knitting roll — it was made on the Create Rolls page (PO / SO
+    # rolls, pranera_roll) or by Cut Roll. Every roll the knit app makes
+    # carries its job card, so such a roll is never "ours". The old check
+    # skipped rolls with an empty job_card, and an offline-guessed number
+    # from a tablet overwrote two PO rolls with knitting data.
+    if existing and not existing.job_card:
+        if fd.get("_localId"):
+            frappe.logger("pranera_knit").warning(
+                f"knit_save_roll_data: offline roll_no {roll_no} for {job_card} "
+                f"collides with Roll {roll_no} (no job card — PO/SO/cut roll); "
+                f"allocating a new roll number"
+            )
+            existing = None
+        else:
+            frappe.throw(_(
+                "Roll {0} is not a knitting roll (it was created on the Create "
+                "Rolls page, without a job card). Nothing was saved. Tap Reset "
+                "(⟲) on this job card and start the roll again."
+            ).format(roll_no), title=_("Roll belongs to another entry"))
+
+    elif existing and existing.job_card not in _job_card_lineage(job_card):
         if fd.get("_localId"):
             # Offline roll whose locally-guessed number is already used by a
             # different job card's roll — never touch that roll, create ours.
