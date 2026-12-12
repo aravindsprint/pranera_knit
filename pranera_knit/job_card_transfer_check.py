@@ -32,7 +32,7 @@ place before ERPNext's check runs.
 """
 
 import frappe
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from erpnext.manufacturing.doctype.job_card.job_card import JobCard
 
@@ -50,7 +50,15 @@ def _has_short_transferred_material(self):
         filters={"parent": self.name, "parenttype": "Job Card"},
         fields=["required_qty", "transferred_qty"],
     )
-    precision = self.precision("transferred_qty", "items")
+    # Compare at the precision stock actually moves at. Job Card Item
+    # transferred_qty shows 4 decimals here (Property Setter) and dye-chart
+    # required_qty carries up to 7 (4.223488), but Stock Entry Detail qty is
+    # 3 decimals, so a full transfer is 4.223 and never reaches 4.2235
+    # (PO-JOB24085). Never compare finer than the stock entry can record.
+    precision = min(
+        cint(self.precision("transferred_qty", "items")) or 9,
+        cint(frappe.get_precision("Stock Entry Detail", "qty")) or 9,
+    )
     for row in rows:
         if flt(row.transferred_qty, precision) < flt(row.required_qty, precision):
             return True
