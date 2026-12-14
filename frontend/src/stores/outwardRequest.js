@@ -4,7 +4,7 @@ import {
   getOutwardRequestItems, saveOutwardRequest, getOutwardRequest, listOutwardRequests,
   getBuildings, searchWorkOrdersForOutward, searchPurchaseOrdersForOutward,
   getOutwardPickDefaults, createOutwardRollPickAssignment, syncWarehouses, searchAssignableUsers,
-  getOutwardRequestConfig, approveOutwardSameDay, rejectOutwardSameDay, getOutwardDayKgs,
+  getOutwardRequestConfig, approveOutwardSameDay, rejectOutwardSameDay, getOutwardDayKgs, getOutwardKgsFactors,
   getOutwardSummary, searchBatchesForOutward,
 } from '@/api/frappe'
 
@@ -107,13 +107,35 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     dateChanged.value && !!config.value?.require_approval && isLate.value
   )
 
-  // Daily Kgs limit (collar / cuff are in Pcs, so only Kgs rows count here;
-  // the server also excludes collar / cuff item groups).
+  // Daily Kgs limit: every Kgs row counts; collar / cuff Pcs rows count as
+  // Pcs × avg weight per piece (Work Order BOM, else Outward Request
+  // Settings) — kgsFactors comes from the server so this matches what it
+  // counts on save (outward_request_approval.counted_kgs).
   const dailyKgsLimit = computed(() => Number(config.value?.daily_kgs_limit || 0))
   const dayBookedKgs = ref(0)
-  const myKgs = computed(() => items.value
-    .filter(r => String(r.stock_uom || '').toLowerCase() === 'kgs')
-    .reduce((t, r) => t + (Number(r.qty) || 0), 0))
+  const kgsFactors = ref({})
+  const pcsItemCodes = computed(() => [...new Set(items.value
+    .filter(r => String(r.stock_uom || '').toLowerCase() === 'pcs' && r.item_code)
+    .map(r => r.item_code))].sort())
+  let factorsSeq = 0
+  async function loadKgsFactors() {
+    const codes = pcsItemCodes.value
+    const my = ++factorsSeq
+    if (!codes.length) { kgsFactors.value = {}; return }
+    try {
+      const f = await getOutwardKgsFactors(codes, sourceType.value === 'Work Order' ? workOrder.value : '')
+      if (my === factorsSeq) kgsFactors.value = f || {}
+    } catch { /* keep the last factors; the server still checks on save */ }
+  }
+  watch(() => [pcsItemCodes.value.join('|'), sourceType.value, workOrder.value], loadKgsFactors)
+  function rowKgs(r) {
+    const uom = String(r.stock_uom || '').toLowerCase()
+    const qty = Number(r.qty) || 0
+    if (uom === 'kgs') return qty
+    if (uom === 'pcs') return qty * (Number(kgsFactors.value[r.item_code]) || 0)
+    return 0
+  }
+  const myKgs = computed(() => items.value.reduce((t, r) => t + rowKgs(r), 0))
   const dayTotalKgs = computed(() => dayBookedKgs.value + myKgs.value)
   const overLimit = computed(() =>
     dailyKgsLimit.value > 0 && myKgs.value > 0 && dayTotalKgs.value > dailyKgsLimit.value
@@ -568,7 +590,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     rowAllocation, overAllocated, setFromBuilding, onBatchPicked,
     requiredQtyByItem, itemQtyCheck, qtyMismatches, badWarehouseRows, isAllowedWarehouse,
     config, afterCutoff, minDate, defaultDate, dateInPast, needsApproval, isApprover, approverNames,
-    isLate, lateNeedsApproval, dailyKgsLimit, dayBookedKgs, myKgs, dayTotalKgs, overLimit, loadDayKgs,
+    isLate, lateNeedsApproval, dailyKgsLimit, dayBookedKgs, kgsFactors, rowKgs, myKgs, dayTotalKgs, overLimit, loadDayKgs,
     deciding, decideApproval, loadConfig,
     loadList, loadLookups, searchWorkOrders, searchPurchaseOrders, searchBatches,
     setSourceType, clearItems, fetchItems, removeItem, duplicateItem, save, open, reset,

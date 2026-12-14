@@ -12,10 +12,13 @@ created by patches/v1_14; deadline + daily limit from patches/v1_21).
     after from the cut-off onwards.
   * No past dates — a new request, or an edit that changes the date, can't
     be dated before today.
-  * Daily limit — fabric (Kgs) on all requests for the same date together
-    may not exceed "Daily Kgs Limit" (default 15,000). Collar and cuff
-    items (item group containing COLLAR / CUFF, counted in Pcs) don't
-    count. Rejected requests don't count.
+  * Daily limit — fabric Kgs on all requests for the same date together
+    may not exceed "Daily Kgs Limit" (default 15,000). Every Kgs row counts.
+    Collar and cuff rows in Pcs (FABRIC item group containing COLLAR /
+    CUFF) count as Pcs × avg weight per piece: the Collar / Cuff Avg Weight
+    on the request's Work Order BOM, else the defaults in Outward Request
+    Settings (0.034 / 0.013 Kg). Other Pcs rows don't count. Rejected
+    requests don't count.
   * Approval — a late request, or one that takes its date over the daily
     limit, gets same_day_approval = "Pending" (approval_reason says why)
     and alerts the approvers. A Roll Pick Assignment can't be created from
@@ -36,7 +39,12 @@ from frappe.utils import add_days, flt, get_fullname, get_time, getdate, now_dat
 SETTINGS = "Outward Request Settings"
 DEFAULT_CUTOFF = datetime.time(23, 30)
 DEFAULT_DAILY_KGS_LIMIT = 15000.0
-EXEMPT_GROUP_WORDS = ("COLLAR", "CUFF")
+# Pcs items converted to Kgs for the daily limit: FABRIC/… item groups
+# containing one of these words (garment groups like "MENS SELF COLLAR
+# POLO/…" are not fabric and stay uncounted).
+COLLAR, CUFF = "COLLAR", "CUFF"
+PCS_FABRIC_GROUP_PREFIX = "FABRIC/"
+DEFAULT_AVG_WEIGHT = {COLLAR: 0.034, CUFF: 0.013}   # Kg per piece
 DEFAULT_APPROVERS = ("fabric@praneraservices.com",)
 
 PENDING, APPROVED, REJECTED = "Pending", "Approved", "Rejected"
@@ -52,6 +60,7 @@ def get_settings():
     if not frappe.db.exists("DocType", SETTINGS):
         return frappe._dict(cutoff=DEFAULT_CUTOFF, require_approval=True,
                             daily_kgs_limit=DEFAULT_DAILY_KGS_LIMIT,
+                            avg_weight=dict(DEFAULT_AVG_WEIGHT),
                             approvers=_enabled([u for u in DEFAULT_APPROVERS]))
     s = frappe.get_cached_doc(SETTINGS)
     cutoff = get_time(s.same_day_cutoff_time) if s.same_day_cutoff_time else DEFAULT_CUTOFF
@@ -60,6 +69,10 @@ def get_settings():
         cutoff=cutoff,
         require_approval=bool(s.require_same_day_approval),
         daily_kgs_limit=DEFAULT_DAILY_KGS_LIMIT if limit is None else flt(limit),
+        avg_weight={
+            COLLAR: flt(s.get("collar_avg_weight")) or DEFAULT_AVG_WEIGHT[COLLAR],
+            CUFF: flt(s.get("cuff_avg_weight")) or DEFAULT_AVG_WEIGHT[CUFF],
+        },
         approvers=_enabled([r.user for r in (s.get("approvers") or []) if r.user]),
     )
 
@@ -108,27 +121,81 @@ def needs_same_day_approval(date, now=None, settings=None):
 
 # ── Daily Kgs limit ───────────────────────────────────────────────────────
 
-def _exempt_items(item_codes):
-    """Collar / cuff items: item group contains COLLAR or CUFF."""
+def _uom(row):
+    return (row.get("stock_uom") or "").strip().lower()
+
+
+def pcs_kinds(item_codes):
+    """{item_code: COLLAR | CUFF} for collar / cuff fabric items."""
     if not item_codes:
-        return set()
-    rows = frappe.get_all("Item", filters={"name": ["in", list(item_codes)]},
-                          fields=["name", "item_group"])
-    return {r.name for r in rows
-            if any(w in (r.item_group or "").upper() for w in EXEMPT_GROUP_WORDS)}
+        return {}
+    out = {}
+    for r in frappe.get_all("Item", filters={"name": ["in", list(item_codes)]},
+                            fields=["name", "item_group"]):
+        group = (r.item_group or "").upper()
+        if not group.startswith(PCS_FABRIC_GROUP_PREFIX):
+            continue
+        if COLLAR in group:
+            out[r.name] = COLLAR
+        elif CUFF in group:
+            out[r.name] = CUFF
+    return out
 
 
-def counted_kgs(rows):
-    """Kgs that count towards the daily limit: Kgs rows, collar / cuff excluded."""
-    rows = [r for r in rows or [] if (r.get("stock_uom") or "").strip().lower() == "kgs"]
-    exempt = _exempt_items({r.get("item_code") for r in rows if r.get("item_code")})
-    return sum(flt(r.get("qty")) for r in rows if r.get("item_code") not in exempt)
+def avg_weights(work_order=None, settings=None, _cache=None):
+    """{COLLAR: kg/pc, CUFF: kg/pc} — the Work Order BOM's Collar / Cuff Avg
+    Weight where set, else the Outward Request Settings defaults."""
+    if _cache is not None and work_order in _cache:
+        return _cache[work_order]
+    settings = settings or get_settings()
+    out = dict(settings.avg_weight)
+    bom = work_order and frappe.db.get_value("Work Order", work_order, "bom_no")
+    if bom:
+        w = frappe.db.get_value("BOM", bom, ["custom_collar_avg_weight", "custom_cuff_avg_weight"],
+                                as_dict=True) or {}
+        if flt(w.get("custom_collar_avg_weight")) > 0:
+            out[COLLAR] = flt(w.get("custom_collar_avg_weight"))
+        if flt(w.get("custom_cuff_avg_weight")) > 0:
+            out[CUFF] = flt(w.get("custom_cuff_avg_weight"))
+    if _cache is not None:
+        _cache[work_order] = out
+    return out
+
+
+def kgs_factors(item_codes, work_order=None, settings=None):
+    """{item_code: Kg per unit} for Pcs items that count (collar / cuff); the
+    form multiplies Pcs rows by these. Kgs rows always count 1:1."""
+    kinds = pcs_kinds(set(item_codes or []))
+    if not kinds:
+        return {}
+    w = avg_weights(work_order, settings)
+    return {item: w[kind] for item, kind in kinds.items()}
+
+
+def counted_kgs(rows, work_order=None, settings=None):
+    """Kgs that count towards the daily limit: every Kgs row, plus collar /
+    cuff Pcs rows × avg weight per piece. A row's own work_order (rows from
+    several requests, see kgs_booked) wins over the work_order argument."""
+    rows = rows or []
+    kinds = pcs_kinds({r.get("item_code") for r in rows
+                       if _uom(r) == "pcs" and r.get("item_code")})
+    if kinds and not settings:
+        settings = get_settings()
+    cache, total = {}, 0.0
+    for r in rows:
+        uom = _uom(r)
+        if uom == "kgs":
+            total += flt(r.get("qty"))
+        elif uom == "pcs" and r.get("item_code") in kinds:
+            w = avg_weights(r.get("work_order") or work_order, settings, cache)
+            total += flt(r.get("qty")) * w[kinds[r.get("item_code")]]
+    return total
 
 
 def kgs_booked(date, exclude=None):
     """Counted Kgs on all other (not rejected) requests for `date`."""
     rows = frappe.db.sql("""
-        SELECT i.item_code, i.qty, i.stock_uom
+        SELECT i.item_code, i.qty, i.stock_uom, r.work_order
         FROM `tabOutward Request Item` i
         JOIN `tabOutward Request` r ON r.name = i.parent AND i.parenttype = 'Outward Request'
         WHERE r.date = %(date)s AND r.name != %(exclude)s
@@ -152,7 +219,7 @@ def approval_reasons(doc, now=None, settings=None):
             frappe.format(add_days(doc.date, -1), {"fieldtype": "Date"})))
     limit = flt(settings.daily_kgs_limit)
     if limit > 0:
-        mine = counted_kgs(doc.get("items"))
+        mine = counted_kgs(doc.get("items"), doc.get("work_order"), settings)
         total = kgs_booked(doc.date, exclude=doc.name if not doc.is_new() else None) + mine
         if mine > 0 and total > limit:
             reasons.append(_("Over daily limit: {0} Kgs booked for {1} (limit {2} Kgs)").format(
@@ -173,7 +240,8 @@ def apply(doc):
     before = None if doc.is_new() else doc.get_doc_before_save()
     date_changed = before is None or getdate(before.date) != getdate(doc.date)
     kgs_changed = before is not None and \
-        round(counted_kgs(before.get("items")), 3) != round(counted_kgs(doc.get("items")), 3)
+        round(counted_kgs(before.get("items"), before.get("work_order")), 3) != \
+        round(counted_kgs(doc.get("items"), doc.get("work_order")), 3)
 
     if not date_changed and not kgs_changed:
         # Approval state only changes through this module — ignore anything
