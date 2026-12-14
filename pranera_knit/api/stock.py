@@ -18,6 +18,14 @@ plus roll_nos.
   (see pick_order.py), so these numbers can disagree with the ledger and
   are never summed into qty.
 
+get_batch_stock(batch) → the same Stock Ledger balance, turned the other
+way: one row per (item_code, warehouse) holding a positive balance of that
+batch, with roll_nos and the time of the last ledger movement. Used by the
+Stock page's "Batch-wise" tab, which polls it for live updates. Totals agree
+with get_warehouse_stock for every warehouse it lists.
+
+search_batches(txt) → Batch suggestions for the batch-wise search box.
+
 resolve_scan(value) → what a scanned QR points to:
   * a warehouse label  — the full Warehouse name, or the name without the
     " - <company abbr>" suffix (bin/slot labels like "AA-001-001")
@@ -96,6 +104,118 @@ def get_warehouse_stock(warehouse):
         ledger_totals[uom] = round(ledger_totals.get(uom, 0.0) + flt(b.qty), 3)
 
     return {"warehouse": warehouse, "rows": rows, "ledger_totals": ledger_totals}
+
+
+@frappe.whitelist()
+def get_batch_stock(batch):
+    batch = (batch or "").strip()
+    if not batch or not frappe.db.exists("Batch", batch):
+        frappe.throw(_("Batch {0} not found").format(batch))
+    frappe.has_permission("Batch", "read", batch, throw=True)
+
+    # Two branches, never both for one ledger row: entries carrying a Serial
+    # and Batch Bundle (v15+) take the batch from the bundle; legacy entries
+    # with no bundle use the old batch_no column. Same balance rule as
+    # get_warehouse_stock, but driven by the batch_no indexes so it stays fast
+    # enough to poll.
+    balances = frappe.db.sql(
+        """
+        SELECT t.item_code, t.warehouse,
+               SUM(t.qty) AS qty,
+               MAX(t.posting_datetime) AS last_movement
+        FROM (
+            SELECT sle.item_code, sle.warehouse, sbe.qty, sle.posting_datetime
+            FROM `tabSerial and Batch Entry` sbe
+            JOIN `tabStock Ledger Entry` sle
+                 ON sle.serial_and_batch_bundle = sbe.parent
+                AND sle.is_cancelled = 0
+            WHERE sbe.batch_no = %(batch)s
+            UNION ALL
+            SELECT sle.item_code, sle.warehouse, sle.actual_qty, sle.posting_datetime
+            FROM `tabStock Ledger Entry` sle
+            WHERE sle.batch_no = %(batch)s
+              AND sle.is_cancelled = 0
+              AND IFNULL(sle.serial_and_batch_bundle, '') = ''
+        ) t
+        GROUP BY t.item_code, t.warehouse
+        HAVING qty > %(eps)s
+        """,
+        {"batch": batch, "eps": QTY_EPSILON},
+        as_dict=True,
+    )
+
+    info = frappe.db.get_value(
+        "Batch", batch, ["item", "item_name", "batch_status", "stock_uom"], as_dict=True
+    ) or frappe._dict()
+    item_codes = list({b.item_code for b in balances} | ({info.item} if info.item else set()))
+    items = {
+        i.name: i
+        for i in frappe.get_all(
+            "Item", filters={"name": ["in", item_codes]},
+            fields=["name", "item_name", "commercial_name", "stock_uom"],
+        )
+    } if item_codes else {}
+
+    rolls_by_wh = {}
+    for r in frappe.get_all(
+        "Roll",
+        filters={"batch": batch, "docstatus": ["<", 2]},
+        fields=["name", "item_code", "warehouse"],
+        order_by="name asc",
+        limit_page_length=0,
+    ):
+        rolls_by_wh.setdefault((r.item_code, r.warehouse or ""), []).append(r.name)
+
+    rows = []
+    totals = {}
+    for b in sorted(balances, key=lambda x: -flt(x.qty)):
+        item = items.get(b.item_code) or frappe._dict()
+        uom = item.stock_uom or ""
+        rows.append({
+            "warehouse": b.warehouse,
+            "item_code": b.item_code,
+            "qty": round(flt(b.qty), 3),
+            "stock_uom": uom,
+            "roll_nos": rolls_by_wh.get((b.item_code, b.warehouse), []),
+            "last_movement": str(b.last_movement or ""),
+        })
+        totals[uom] = round(totals.get(uom, 0.0) + flt(b.qty), 3)
+
+    main = items.get(info.item) or frappe._dict()
+    return {
+        "batch": batch,
+        "item_code": info.item or "",
+        "item_name": main.item_name or info.item_name or "",
+        "commercial_name": main.commercial_name or main.item_name or info.item_name or "",
+        "batch_status": info.batch_status or "",
+        "stock_uom": main.stock_uom or info.stock_uom or "",
+        "rows": rows,
+        "totals": totals,
+        "as_of": str(frappe.utils.now_datetime()),
+    }
+
+
+@frappe.whitelist()
+def search_batches(txt="", limit=20):
+    txt = (txt or "").strip()
+    filters = {"disabled": 0}
+    if txt:
+        filters["name"] = ["like", f"%{txt}%"]
+    fields = ["name", "item", "item_name", "batch_status"]
+    rows = frappe.get_list(
+        "Batch",
+        filters=filters,
+        fields=fields,
+        order_by="modified desc",
+        limit_page_length=min(int(limit or 20), 50),
+    )
+    # An exact match (typed or wedge-scanned in full) always comes first.
+    if txt and not any(r.name == txt for r in rows):
+        exact = frappe.get_list("Batch", filters={"name": txt}, fields=fields, limit_page_length=1)
+        rows = exact + rows
+    else:
+        rows.sort(key=lambda r: r.name != txt)
+    return rows
 
 
 @frappe.whitelist()

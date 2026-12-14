@@ -839,6 +839,12 @@ export const createOutwardRollPickAssignment = (payload) =>
 export const getWarehouseStock = (warehouse) =>
   call('pranera_knit.api.stock.get_warehouse_stock', { warehouse }).then(r => r.message)
 
+export const getBatchStock = (batch) =>
+  call('pranera_knit.api.stock.get_batch_stock', { batch }).then(r => r.message)
+
+export const searchBatches = (txt) =>
+  call('pranera_knit.api.stock.search_batches', { txt }).then(r => r.message || [])
+
 export const resolveStockScan = (value) =>
   call('pranera_knit.api.stock.resolve_scan', { value }).then(r => r.message)
 
