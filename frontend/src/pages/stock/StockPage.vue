@@ -3,6 +3,22 @@
     <AppHeader title="Stock" active="stock" :username="auth.username" :designation="auth.designation" :show-back="true" />
 
     <div class="page-content">
+      <!-- ── View switch ── -->
+      <div class="view-tabs" role="tablist">
+        <button role="tab" :aria-selected="view === 'warehouse'" class="view-tab" :class="{ 'view-tab--active': view === 'warehouse' }" @click="setView('warehouse')">
+          <i class="pi pi-building"></i> Warehouse-wise
+        </button>
+        <button role="tab" :aria-selected="view === 'batch'" class="view-tab" :class="{ 'view-tab--active': view === 'batch' }" @click="setView('batch')">
+          <i class="pi pi-th-large"></i> Batch-wise
+        </button>
+      </div>
+
+      <BatchStockView
+        v-if="view === 'batch'" :initial-batch="batchParam"
+        @open-warehouse="openWarehouse" @batch-changed="onBatchChanged"
+      />
+
+      <template v-if="view === 'warehouse'">
       <!-- ── Pick a warehouse: scan or select ── -->
       <div class="card">
         <button class="btn btn-primary btn-full btn-scan" @click="openScanner">
@@ -82,7 +98,7 @@
               >
                 <td class="mono code"><template v-for="(seg, j) in segs(r.item_code)" :key="j"><wbr v-if="j" />{{ seg }}</template></td>
                 <td>{{ r.commercial_name }}</td>
-                <td class="mono code"><template v-if="r.batch"><template v-for="(seg, j) in segs(r.batch)" :key="j"><wbr v-if="j" />{{ seg }}</template></template><template v-else>—</template></td>
+                <td class="mono code"><button v-if="r.batch" class="batch-link" title="See every warehouse holding this batch" @click="openBatch(r.batch)"><template v-for="(seg, j) in segs(r.batch)" :key="j"><wbr v-if="j" />{{ seg }}</template></button><template v-else>—</template></td>
                 <td class="rolls-cell">
                   <template v-if="r.roll_nos.length">
                     <button class="rolls-toggle" @click="toggleRolls(r)">
@@ -111,7 +127,7 @@
 
         <div class="legend">
           <i class="pi pi-info-circle"></i>
-          <span>Qty is the stock ledger balance. Rolls are the roll records marked at this location, listed for reference — they aren't added into Qty.</span>
+          <span>Qty is the stock ledger balance. Tap a batch to see every warehouse holding it. Rolls are the roll records marked at this location, listed for reference — they aren't added into Qty.</span>
         </div>
       </div>
 
@@ -120,6 +136,7 @@
         <span>Scan a QR code or select a warehouse to see its stock.</span>
       </div>
       <div v-else class="empty empty--page"><i class="pi pi-spin pi-spinner"></i> Loading stock...</div>
+      </template>
     </div>
 
     <!-- Camera scanner -->
@@ -145,6 +162,8 @@ import { useAuthStore } from '@/stores/auth'
 import { syncNapWarehouses, getWarehouseStock, resolveStockScan } from '@/api/frappe'
 import AppHeader from '@/components/AppHeader.vue'
 import AutoComplete from '@/components/AutoComplete.vue'
+import BatchStockView from './BatchStockView.vue'
+import { useRoute, useRouter } from 'vue-router'
 
 const COLUMNS = [
   { key: 'item_code', label: 'Item Code' },
@@ -157,6 +176,39 @@ const COLUMNS = [
 const PAGE = 200
 
 const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+
+// ── Warehouse-wise / Batch-wise tabs (kept in the URL so it survives reloads
+//    and can be bookmarked: /knit-app/stock?view=batch&batch=XYZ) ──────────
+const view = ref(route.query.view === 'batch' ? 'batch' : 'warehouse')
+const batchParam = ref(typeof route.query.batch === 'string' ? route.query.batch : '')
+
+function syncQuery() {
+  const query = view.value === 'batch'
+    ? { view: 'batch', ...(batchParam.value ? { batch: batchParam.value } : {}) }
+    : {}
+  router.replace({ query })
+}
+function setView(v) {
+  view.value = v
+  syncQuery()
+}
+function openBatch(b) {
+  batchParam.value = b
+  setView('batch')
+}
+function onBatchChanged(b) {
+  batchParam.value = b
+  syncQuery()
+}
+function openWarehouse(wh) {
+  setView('warehouse')
+  warehouse.value = wh
+  highlight.value = ''
+  clearFilters()
+  load()
+}
 
 const warehouses = ref([])
 const warehouse = ref('')
@@ -321,7 +373,9 @@ async function onScan(text) {
       await load()
     }
     if (!loadedFor.value) {
-      error.value = `${res.roll_no || res.batch} has no recorded warehouse — select one to search in.`
+      // Nothing to filter yet — show where the batch is instead
+      if (res.batch) { openBatch(res.batch); return }
+      error.value = `${res.roll_no} has no recorded warehouse — select one to search in.`
       return
     }
     const hit = res.roll_no && rows.value.find(r => r.roll_nos.includes(res.roll_no))
@@ -350,6 +404,10 @@ function fmtQty(n) {
 </script>
 
 <style scoped>
+.view-tabs { display: flex; gap: 4px; background: #e2e8f0; padding: 4px; border-radius: 12px; }
+.view-tab { flex: 1; border: none; background: transparent; border-radius: 9px; padding: 10px 8px; font-size: 14px; font-weight: 600; color: #475569; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.view-tab--active { background: #fff; color: #0f6e56; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.batch-link { background: none; border: none; padding: 0; font: inherit; color: #0f6e56; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .page-content { padding: 16px; max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); min-width: 0; }
 .card--table { padding: 14px; }
