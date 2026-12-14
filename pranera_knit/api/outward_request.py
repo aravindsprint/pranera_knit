@@ -542,6 +542,16 @@ def get_day_kgs(date, name=None):
 
 
 @frappe.whitelist()
+def get_kgs_factors(item_codes, work_order=None):
+    """{item_code: Kg per piece} for the collar / cuff Pcs items in
+    item_codes — the form multiplies those rows by it for the daily-limit
+    hint, matching what the server counts (approval.counted_kgs)."""
+    if isinstance(item_codes, str):
+        item_codes = frappe.parse_json(item_codes)
+    return approval.kgs_factors(item_codes or [], work_order or None)
+
+
+@frappe.whitelist()
 def approve_same_day(name, remarks=None):
     approval.decide(name, approve=True, remarks=remarks)
     return get_outward_request(name)

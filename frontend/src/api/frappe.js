@@ -806,6 +806,10 @@ export const getOutwardRequestConfig = () =>
 export const getOutwardDayKgs = (date, name) =>
   call(`${OR_API}.get_day_kgs`, { date, name: name || undefined }).then(r => r.message)
 
+// { item_code: Kg per piece } for collar / cuff Pcs items (daily Kgs limit)
+export const getOutwardKgsFactors = (itemCodes, workOrder) =>
+  call(`${OR_API}.get_kgs_factors`, { item_codes: itemCodes, work_order: workOrder || undefined }).then(r => r.message || {})
+
 export const approveOutwardSameDay = (name, remarks) =>
   call(`${OR_API}.approve_same_day`, { name, remarks: remarks || undefined }).then(r => r.message)
 

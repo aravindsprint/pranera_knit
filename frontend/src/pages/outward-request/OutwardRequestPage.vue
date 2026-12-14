@@ -288,11 +288,11 @@
             </div>
             <div v-if="store.overLimit" class="hint-text hint-text--warn">
               <i class="pi pi-exclamation-triangle"></i>
-              <span>Over the daily limit: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs for this date (collar / cuff not counted).</span>
+              <span>Over the daily limit: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs for this date (collar / cuff Pcs counted at avg weight per piece).</span>
             </div>
             <div v-else-if="store.dailyKgsLimit > 0 && store.date" class="hint-text">
               <i class="pi pi-info-circle"></i>
-              <span>This date: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs booked (collar / cuff not counted).</span>
+              <span>This date: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs booked (collar / cuff Pcs counted at avg weight per piece).</span>
             </div>
             <div v-if="store.needsApproval" class="hint-text hint-text--warn">
               <i class="pi pi-user"></i>
