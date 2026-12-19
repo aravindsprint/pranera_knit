@@ -714,9 +714,11 @@ function stickerPage(body) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Roll Sticker</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
-  html, body { width:100%; height:100%; }
-  body { font-family:Arial,sans-serif; display:flex; flex-direction:column;
-         align-items:center; justify-content:center; min-height:100vh; }
+  html, body { width:100%; }
+  /* Must match RollsPage.vue's stickerWindowHtml(). A full-viewport body
+     (height:100% / min-height:100vh) can be taller than the 60x75mm label
+     when the browser measures vh from the window, adding blank pages. */
+  body { font-family:Arial,sans-serif; display:flex; flex-direction:column; align-items:center; }
   .sticker { width:50mm; min-height:65mm; border:1px solid #000; display:flex;
              margin:2mm auto 0; flex-direction:column; flex-shrink:0; }
   .qr-cell { display:flex; align-items:center; justify-content:center; padding:2mm;
