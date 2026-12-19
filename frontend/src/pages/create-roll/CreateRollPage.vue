@@ -2116,6 +2116,7 @@ function buildStickerHTML({ itemCode, commercialName, workOrder, rollNo, weight,
     body { display:block; }
     .sticker { margin:2mm auto 0; max-height:73mm; overflow:hidden; }
     @page { size:60mm 75mm; margin:0; }
+    html, body { height:auto !important; min-height:0 !important; } /* print-guard: never stretch the page past one label (see scripts/check-sticker-print.mjs) */
   }
 </style>
 </head><body>
