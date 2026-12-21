@@ -21,6 +21,11 @@ is submitted; the rolls become scannable once it is:
       so stores don't have to submit the receipt before rolls can be made;
       batches seen only on drafts are flagged `draft`. The batch comes from the row's
       Serial and Batch Bundle when set (normal on this site), else batch_no.
+      Repacks are followed: when a submitted Repack Stock Entry moves a
+      received batch into another batch of the same item (e.g. three supplier
+      lots merged into one), the quantity counts on the target batch, and a
+      batch emptied that way is flagged `merged` (with `merged_into`) so it
+      isn't offered for new rolls.
 
   create_order_rolls    — creates one or many Rolls on one received batch,
       numbered from the same "next numeric roll_no" sequence the
@@ -113,6 +118,131 @@ def _received(item_code, purchase_order=None, subcontracting_order=None):
     return out
 
 
+# ── Repacks ───────────────────────────────────────────────────────────────
+
+MAX_REPACK_HOPS = 5
+
+
+def _repack_moves(item_code, batches):
+    """Net qty each submitted Repack Stock Entry moved out of / into the given
+    batches of `item_code`: [{voucher, posting_date, batch, qty}] with qty
+    signed (− out of the batch, + into it). Netted per entry and batch, so a
+    batch repacked into itself counts as nothing."""
+    if not batches:
+        return []
+    params = {"item": item_code, "batches": tuple(batches)}
+    # Repack entries touching any of these batches (bundle path + legacy batch_no).
+    vouchers = {v for (v,) in frappe.db.sql(
+        """
+        select distinct sbb.voucher_no
+        from `tabSerial and Batch Entry` sbe
+        inner join `tabSerial and Batch Bundle` sbb on sbb.name = sbe.parent
+        inner join `tabStock Entry` se on se.name = sbb.voucher_no
+        where sbb.voucher_type = 'Stock Entry' and sbb.docstatus = 1 and sbb.is_cancelled = 0
+          and se.docstatus = 1 and se.purpose = 'Repack'
+          and sbb.item_code = %(item)s and sbe.batch_no in %(batches)s
+        """, params,
+    )}
+    vouchers |= {v for (v,) in frappe.db.sql(
+        """
+        select distinct sed.parent
+        from `tabStock Entry Detail` sed
+        inner join `tabStock Entry` se on se.name = sed.parent
+        where se.docstatus = 1 and se.purpose = 'Repack'
+          and sed.item_code = %(item)s and sed.batch_no in %(batches)s
+          and ifnull(sed.serial_and_batch_bundle, '') = ''
+        """, params,
+    )}
+    if not vouchers:
+        return []
+
+    params["vouchers"] = tuple(vouchers)
+    net = {}
+    for r in frappe.db.sql(
+        """
+        select sbb.voucher_no as voucher, se.posting_date, sbe.batch_no as batch, sum(sbe.qty) as qty
+        from `tabSerial and Batch Entry` sbe
+        inner join `tabSerial and Batch Bundle` sbb on sbb.name = sbe.parent
+        inner join `tabStock Entry` se on se.name = sbb.voucher_no
+        where sbb.voucher_type = 'Stock Entry' and sbb.docstatus = 1 and sbb.is_cancelled = 0
+          and sbb.voucher_no in %(vouchers)s and sbb.item_code = %(item)s and sbe.batch_no is not null
+        group by sbb.voucher_no, se.posting_date, sbe.batch_no
+        """, params, as_dict=True,
+    ) + frappe.db.sql(
+        """
+        select sed.parent as voucher, se.posting_date, sed.batch_no as batch,
+               sum(case when ifnull(sed.t_warehouse, '') != '' then sed.transfer_qty
+                        else -sed.transfer_qty end) as qty
+        from `tabStock Entry Detail` sed
+        inner join `tabStock Entry` se on se.name = sed.parent
+        where sed.parent in %(vouchers)s and sed.item_code = %(item)s
+          and ifnull(sed.batch_no, '') != '' and ifnull(sed.serial_and_batch_bundle, '') = ''
+        group by sed.parent, se.posting_date, sed.batch_no
+        """, params, as_dict=True,
+    ):
+        key = (r.voucher, r.batch)
+        if key not in net:
+            net[key] = {"voucher": r.voucher, "posting_date": r.posting_date, "batch": r.batch, "qty": 0.0}
+        net[key]["qty"] += flt(r.qty)
+    return [m for m in net.values() if abs(m["qty"]) > 0.0005]
+
+
+def _apply_repacks(item_code, received):
+    """Adds repack_in / repack_out / available / merged_into / repacked_from
+    to every batch in `received` (in place) and adds batches that only got
+    the order's fabric through a repack. available = received + in − out."""
+    for b in received.values():
+        b.update({"repack_in": 0.0, "repack_out": 0.0, "merged_into": [],
+                  "repacked_from": [], "repacks": []})
+    seen_moves, frontier = set(), set(received)
+    for _ in range(MAX_REPACK_HOPS):
+        moves = [m for m in _repack_moves(item_code, frontier)
+                 if (m["voucher"], m["batch"]) not in seen_moves]
+        if not moves:
+            break
+        frontier = set()
+        by_voucher = {}
+        for m in moves:
+            seen_moves.add((m["voucher"], m["batch"]))
+            by_voucher.setdefault(m["voucher"], []).append(m)
+        for voucher, ms in by_voucher.items():
+            outs = [m["batch"] for m in ms if m["qty"] < 0]
+            ins = [m["batch"] for m in ms if m["qty"] > 0]
+            for m in ms:
+                b = received.get(m["batch"])
+                if b is None:
+                    # Fabric of this order landed in a new batch via the repack.
+                    b = received[m["batch"]] = {
+                        "batch": m["batch"], "received_qty": 0.0, "stock_uom": None,
+                        "receipts": [], "draft_receipts": [], "draft": False,
+                        "last_received": m["posting_date"], "repack_in": 0.0,
+                        "repack_out": 0.0, "merged_into": [], "repacked_from": [], "repacks": [],
+                    }
+                    frontier.add(m["batch"])
+                if m["qty"] > 0:
+                    b["repack_in"] += m["qty"]
+                    b["repacked_from"] += [x for x in outs if x not in b["repacked_from"]]
+                else:
+                    b["repack_out"] += -m["qty"]
+                    b["merged_into"] += [x for x in ins if x not in b["merged_into"]]
+                if voucher not in b["repacks"]:
+                    b["repacks"].append(voucher)
+                if m["posting_date"] and (not b["last_received"] or m["posting_date"] > b["last_received"]):
+                    b["last_received"] = m["posting_date"]
+
+    uom = next((b["stock_uom"] for b in received.values() if b["stock_uom"]), None)
+    for b in received.values():
+        b["stock_uom"] = b["stock_uom"] or uom
+        b["available"] = b["received_qty"] + b["repack_in"] - b["repack_out"]
+        # Emptied by a repack → its fabric now sits in merged_into.
+        b["merged"] = bool(b["repack_out"]) and b["available"] <= 0.0005
+    return received
+
+
+def _received_batches(item_code, purchase_order=None, subcontracting_order=None):
+    return _apply_repacks(item_code, _received(item_code, purchase_order, subcontracting_order))
+
+
 def _check_order(purchase_order, subcontracting_order):
     if bool(purchase_order) == bool(subcontracting_order):
         frappe.throw(_("Pass either a Purchase Order or a Subcontracting Order"))
@@ -121,12 +251,14 @@ def _check_order(purchase_order, subcontracting_order):
 @frappe.whitelist()
 def get_received_batches(item_code, purchase_order=None, subcontracting_order=None):
     """Batches of `item_code` received against the order, newest first, each
-    with received_qty, rolls already created on it (count, weight, qty) and
-    remaining = received − already rolled (weight for Kgs, qty for Pcs)."""
+    with received_qty, repack_in / repack_out, available (= received + in −
+    out), rolls already created on it (count, weight, qty) and
+    remaining = available − already rolled (weight for Kgs, qty for Pcs).
+    Batches emptied by a repack come back with merged = True."""
     _check_order(purchase_order, subcontracting_order)
     if not item_code:
         return []
-    received = _received(item_code, purchase_order, subcontracting_order)
+    received = _received_batches(item_code, purchase_order, subcontracting_order)
     if not received:
         return []
 
@@ -149,12 +281,17 @@ def get_received_batches(item_code, purchase_order=None, subcontracting_order=No
         out.append({
             **b,
             "received_qty": flt(b["received_qty"], 3),
+            "repack_in": flt(b["repack_in"], 3),
+            "repack_out": flt(b["repack_out"], 3),
+            "available": flt(b["available"], 3),
             "rolls": int(r.get("rolls") or 0),
             "rolled_weight": flt(r.get("weight"), 3),
             "rolled_qty": flt(r.get("qty"), 3),
-            "remaining": flt(b["received_qty"] - done, 3),
+            "remaining": flt(b["available"] - done, 3),
         })
+    # Live batches first (newest first), batches merged away last.
     out.sort(key=lambda b: (str(b["last_received"] or ""), b["batch"]), reverse=True)
+    out.sort(key=lambda b: b["merged"])
     return out
 
 
@@ -249,13 +386,20 @@ def create_order_rolls(item_code, batch, rolls, purchase_order=None, subcontract
     if not batch:
         frappe.throw(_("Select the received batch — a roll without one can't be scanned"))
 
-    received = _received(item_code, purchase_order, subcontracting_order)
+    received = _received_batches(item_code, purchase_order, subcontracting_order)
     if batch not in received:
         order = purchase_order or subcontracting_order
         frappe.throw(_(
             "Batch {0} was not received for {1} on {2}. Pick a batch from a "
             "Purchase / Subcontracting Receipt (draft or submitted) of this order."
         ).format(batch, item_code, order), title=_("Batch Not Received"))
+
+    if received[batch]["merged"]:
+        frappe.throw(_(
+            "Batch {0} was repacked into {1} ({2}) and has no stock left. "
+            "Create the rolls on {1}."
+        ).format(batch, ", ".join(received[batch]["merged_into"]),
+                 ", ".join(received[batch]["repacks"])), title=_("Batch Merged"))
 
     item = frappe.db.get_value(
         "Item", item_code, ["item_name", "commercial_name", "color", "width", "stock_uom"], as_dict=True

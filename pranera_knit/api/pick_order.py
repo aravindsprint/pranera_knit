@@ -948,7 +948,7 @@ def _is_received_external_roll(roll):
         return True
 
     # Legacy batch_no on the ledger (pre-bundle entries)
-    return bool(frappe.db.sql(
+    if frappe.db.sql(
         """
         select 1 from `tabStock Ledger Entry`
         where batch_no = %(batch)s
@@ -958,7 +958,28 @@ def _is_received_external_roll(roll):
         limit 1
         """,
         {"batch": roll.batch, "types": receipt_types},
-    ))
+    ):
+        return True
+
+    # Batch made by repacking received lots of this order (order_rolls follows
+    # repacks, so the Create Rolls page offers such batches).
+    order = {"purchase_order": roll.get("purchase_order"),
+             "subcontracting_order": roll.get("subcontracting_order")}
+    if roll.get("item_code"):
+        from pranera_knit.api.order_rolls import _received_batches
+        try:
+            batches = _received_batches(roll.item_code, **order)
+        except Exception:
+            return False
+        b = batches.get(roll.batch)
+        if not b or not b["repack_in"] or b["merged"]:
+            return False
+        # At least one source lot must be on a submitted receipt.
+        return any(
+            set(src["receipts"]) - set(src["draft_receipts"])
+            for src in (batches.get(x) for x in b["repacked_from"]) if src
+        )
+    return False
 
 
 # Used only when the Assignment has 'Allow Old Roll Scan' ticked.
