@@ -205,12 +205,22 @@
             <label class="form-label">Received Batch *</label>
             <div v-if="order.loadingBatches" class="cro-hint">Loading received batches…</div>
             <template v-else>
-              <select class="form-input" v-model="order.batch" :disabled="!receivedBatches.length">
-                <option value="">{{ receivedBatches.length ? 'Select the received batch' : 'No batch received yet' }}</option>
-                <option v-for="b in receivedBatches" :key="b.batch" :value="b.batch">
-                  {{ b.batch }} · {{ fmtNum(b.received_qty) }} {{ b.stock_uom }} received · {{ b.rolls }} rolls{{ b.draft ? ' · Draft' : '' }}
+              <select class="form-input" v-model="order.batch" :disabled="!liveBatches.length">
+                <option value="">{{ liveBatches.length ? 'Select the received batch' : 'No batch received yet' }}</option>
+                <option v-for="b in liveBatches" :key="b.batch" :value="b.batch">
+                  {{ b.batch }} · {{ fmtNum(b.available ?? b.received_qty) }} {{ b.stock_uom }} {{ b.repack_in ? 'incl. repack' : 'received' }} · {{ b.rolls }} rolls{{ b.draft ? ' · Draft' : '' }}
                 </option>
               </select>
+              <div class="cro-hint cro-hint--info" v-if="mergedBatches.length">
+                Repacked into another batch — make rolls on the target batch:
+                <ul class="cro-drafts">
+                  <li v-for="b in mergedBatches" :key="b.batch">
+                    {{ b.batch }} · {{ fmtNum(b.repack_out) }} {{ b.stock_uom }} → {{ (b.merged_into || []).join(', ') }}
+                    <span v-if="b.repacks && b.repacks.length"> ({{ b.repacks.join(', ') }})</span>
+                    <span v-if="b.rolls"> · {{ b.rolls }} old rolls</span>
+                  </li>
+                </ul>
+              </div>
               <div class="cro-hint cro-hint--warn" v-if="!receivedBatches.length">
                 Nothing received for this item on this {{ tab === 'po' ? 'Purchase Order' : 'Subcontracting Order' }} yet.
                 Create the {{ tab === 'po' ? 'Purchase' : 'Subcontracting' }} Receipt (Draft is enough) first.
@@ -229,9 +239,10 @@
 
           <div class="cro-batch-stats" v-if="selectedBatch">
             <div><span>Received</span><strong>{{ fmtNum(selectedBatch.received_qty) }} {{ selectedBatch.stock_uom }}</strong></div>
+            <div v-if="selectedBatch.repack_in"><span>+ Repacked in</span><strong>{{ fmtNum(selectedBatch.repack_in) }} {{ selectedBatch.stock_uom }}</strong></div>
             <div><span>Rolls made</span><strong>{{ selectedBatch.rolls }} · {{ fmtNum(orderIsPcs ? selectedBatch.rolled_qty : selectedBatch.rolled_weight) }} {{ orderIsPcs ? 'pcs' : 'kg' }}</strong></div>
             <div><span>Left to roll</span><strong :class="{ 'cro-neg': remainingAfter < 0 }">{{ fmtNum(remainingAfter) }} {{ selectedBatch.stock_uom }}</strong></div>
-            <div class="cro-batch-stats__rcpt">{{ selectedBatch.receipts.join(', ') }}</div>
+            <div class="cro-batch-stats__rcpt">{{ [...(selectedBatch.receipts || []), ...(selectedBatch.repacks || [])].join(', ') }}</div>
           </div>
 
           <div class="form-group">
@@ -473,6 +484,10 @@ const order = reactive({
 // Subcontracting Receipts — draft or submitted (see
 // pranera_knit/api/order_rolls.py). Draft-only batches carry `draft: true`.
 const receivedBatches = ref([])
+// Batches emptied by a repack (their fabric now sits in another batch) are
+// listed separately and can't be picked for new rolls.
+const liveBatches = computed(() => receivedBatches.value.filter(b => !b.merged))
+const mergedBatches = computed(() => receivedBatches.value.filter(b => b.merged))
 // Receipts for this item still in Draft — their batches can be rolled, but
 // the rolls only become scannable once the receipt is submitted.
 const draftReceipts = ref([])
@@ -557,8 +572,8 @@ async function loadReceivedBatches() {
     ])
     receivedBatches.value = received
     draftReceipts.value = drafts
-    if (keep && receivedBatches.value.some(b => b.batch === keep)) order.batch = keep
-    else if (receivedBatches.value.length === 1) order.batch = receivedBatches.value[0].batch
+    if (keep && liveBatches.value.some(b => b.batch === keep)) order.batch = keep
+    else if (liveBatches.value.length === 1) order.batch = liveBatches.value[0].batch
   } catch (e) {
     order.error = e.message || 'Failed to load received batches'
   } finally {
@@ -573,7 +588,7 @@ async function onOrderItemChange(val) {
 }
 
 const orderIsPcs = computed(() => (order.item?.stock_uom || '').trim().toLowerCase() === 'pcs')
-const selectedBatch = computed(() => receivedBatches.value.find(b => b.batch === order.batch) || null)
+const selectedBatch = computed(() => liveBatches.value.find(b => b.batch === order.batch) || null)
 
 // Rows the operator has actually filled in (blank trailing rows are ignored).
 const validRolls = computed(() => order.rolls.filter(r =>
