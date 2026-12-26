@@ -802,9 +802,12 @@ export const getOutwardSummary = ({
 export const getOutwardRequestConfig = () =>
   call(`${OR_API}.get_outward_request_config`).then(r => r.message)
 
-// Counted Kgs already booked on other requests for a date (daily limit hint).
-export const getOutwardDayKgs = (date, name) =>
-  call(`${OR_API}.get_day_kgs`, { date, name: name || undefined }).then(r => r.message)
+// Counted Kgs of the From building's other requests for a date, incl. what it
+// still has to deliver from earlier dates (daily limit hint).
+export const getOutwardDayKgs = (date, name, fromBuilding) =>
+  call(`${OR_API}.get_day_kgs`, {
+    date, name: name || undefined, from_building: fromBuilding || undefined,
+  }).then(r => r.message)
 
 // { item_code: Kg per piece } for collar / cuff Pcs items (daily Kgs limit)
 export const getOutwardKgsFactors = (itemCodes, workOrder) =>

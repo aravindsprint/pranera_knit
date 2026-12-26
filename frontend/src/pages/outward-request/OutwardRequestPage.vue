@@ -288,11 +288,11 @@
             </div>
             <div v-if="store.overLimit" class="hint-text hint-text--warn">
               <i class="pi pi-exclamation-triangle"></i>
-              <span>Over the daily limit: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs for this date (collar / cuff Pcs counted at avg weight per piece).</span>
+              <span>Over the daily limit for {{ store.fromBuilding }}: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs, including {{ fmtKgs(store.dayPendingKgs) }} Kgs pending from earlier dates (collar / cuff Pcs counted at avg weight per piece).</span>
             </div>
-            <div v-else-if="store.dailyKgsLimit > 0 && store.date" class="hint-text">
+            <div v-else-if="store.dailyKgsLimit > 0 && store.date && store.fromBuilding" class="hint-text">
               <i class="pi pi-info-circle"></i>
-              <span>This date: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs booked (collar / cuff Pcs counted at avg weight per piece).</span>
+              <span>{{ store.fromBuilding }}: {{ fmtKgs(store.dayTotalKgs) }} of {{ fmtKgs(store.dailyKgsLimit) }} Kgs used for this date, including {{ fmtKgs(store.dayPendingKgs) }} Kgs pending from earlier dates (collar / cuff Pcs counted at avg weight per piece).</span>
             </div>
             <div v-if="store.needsApproval" class="hint-text hint-text--warn">
               <i class="pi pi-user"></i>
