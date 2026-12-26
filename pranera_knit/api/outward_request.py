@@ -510,8 +510,8 @@ def get_outward_request(name):
 def get_outward_request_config():
     """Date rules for the form, from the server clock (not the phone's):
     today, the default date for a new request, the deadline time (on the
-    day before the request date), the daily Kgs limit, and whether the user
-    is an approver."""
+    day before the request date), and whether the user is an approver. The
+    daily Kgs limit depends on the From building: see get_day_kgs."""
     settings = approval.get_settings()
     now = frappe.utils.now_datetime()
     return {
@@ -522,7 +522,6 @@ def get_outward_request_config():
         "cutoff_label": approval.fmt_cutoff(settings),
         "after_cutoff": approval.is_after_cutoff(now, settings),
         "require_approval": settings.require_approval,
-        "daily_kgs_limit": settings.daily_kgs_limit,
         "default_from_building": DEFAULT_FROM_BUILDING,
         "is_approver": approval.is_approver(settings=settings),
         "approvers": [
@@ -532,13 +531,16 @@ def get_outward_request_config():
 
 
 @frappe.whitelist()
-def get_day_kgs(date, name=None):
-    """Counted Kgs already booked on other requests for `date` (for the
-    form's daily-limit hint)."""
+def get_day_kgs(date, name=None, from_building=None):
+    """Counted Kgs of the From building's other requests against the daily
+    limit for `date` (for the form's hint): booked = day (requested for that
+    date) + pending (still to deliver from earlier dates)."""
+    from_building = from_building or DEFAULT_FROM_BUILDING
+    limit = approval.daily_limit(from_building)
     if not date:
-        return {"booked": 0, "limit": approval.get_settings().daily_kgs_limit}
-    return {"booked": approval.kgs_booked(date, exclude=name),
-            "limit": approval.get_settings().daily_kgs_limit}
+        return {"booked": 0, "day": 0, "pending": 0, "limit": limit}
+    b = approval.kgs_booked(date, exclude=name, from_building=from_building)
+    return {"booked": b.total, "day": b.day, "pending": b.pending, "limit": limit}
 
 
 @frappe.whitelist()

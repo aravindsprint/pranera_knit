@@ -12,8 +12,11 @@ created by patches/v1_14; deadline + daily limit from patches/v1_21).
     after from the cut-off onwards.
   * No past dates — a new request, or an edit that changes the date, can't
     be dated before today.
-  * Daily limit — fabric Kgs on all requests for the same date together
-    may not exceed "Daily Kgs Limit" (default 15,000). Every Kgs row counts.
+  * Daily limit — checked for each From building separately: the fabric Kgs
+    on the building's requests for the same date, plus what it still has to
+    deliver (requested − sent) from earlier dates, may not exceed the
+    building's limit: its row in "Building Limits" (NAP 15,000, JV_WAREHOUSE
+    5,000), else "Daily Kgs Limit" (default 15,000). Every Kgs row counts.
     Collar and cuff rows in Pcs (FABRIC item group containing COLLAR /
     CUFF) count as Pcs × avg weight per piece: the Collar / Cuff Avg Weight
     on the request's Work Order BOM, else the defaults in Outward Request
@@ -25,7 +28,8 @@ created by patches/v1_14; deadline + daily limit from patches/v1_21).
     it until an approver approves it. A request created or changed by an
     approver is approved automatically. With "Require Approval…" unticked,
     a late date is simply allowed (the daily limit still applies).
-    The check reruns when the date or the request's counted Kgs change.
+    The check reruns when the date, the From building or the request's
+    counted Kgs change.
 
 The approval fields are only ever written here (validate, approve, reject);
 values sent from the client or Desk are ignored.
@@ -59,7 +63,7 @@ def get_settings():
     to 15:00 / approval on / fabric@ until the v1_14 patch has run."""
     if not frappe.db.exists("DocType", SETTINGS):
         return frappe._dict(cutoff=DEFAULT_CUTOFF, require_approval=True,
-                            daily_kgs_limit=DEFAULT_DAILY_KGS_LIMIT,
+                            daily_kgs_limit=DEFAULT_DAILY_KGS_LIMIT, building_limits={},
                             avg_weight=dict(DEFAULT_AVG_WEIGHT),
                             approvers=_enabled([u for u in DEFAULT_APPROVERS]))
     s = frappe.get_cached_doc(SETTINGS)
@@ -69,6 +73,8 @@ def get_settings():
         cutoff=cutoff,
         require_approval=bool(s.require_same_day_approval),
         daily_kgs_limit=DEFAULT_DAILY_KGS_LIMIT if limit is None else flt(limit),
+        building_limits={r.building: flt(r.daily_kgs_limit)
+                         for r in (s.get("building_limits") or []) if r.building},
         avg_weight={
             COLLAR: flt(s.get("collar_avg_weight")) or DEFAULT_AVG_WEIGHT[COLLAR],
             CUFF: flt(s.get("cuff_avg_weight")) or DEFAULT_AVG_WEIGHT[CUFF],
@@ -120,6 +126,13 @@ def needs_same_day_approval(date, now=None, settings=None):
 
 
 # ── Daily Kgs limit ───────────────────────────────────────────────────────
+
+def daily_limit(from_building=None, settings=None):
+    """The From building's daily Kgs limit (0 = no limit): its row in Building
+    Limits, else the general Daily Kgs Limit."""
+    settings = settings or get_settings()
+    return flt(settings.building_limits.get(from_building or "", settings.daily_kgs_limit))
+
 
 def _uom(row):
     return (row.get("stock_uom") or "").strip().lower()
@@ -192,16 +205,42 @@ def counted_kgs(rows, work_order=None, settings=None):
     return total
 
 
-def kgs_booked(date, exclude=None):
-    """Counted Kgs on all other (not rejected) requests for `date`."""
+def kgs_booked(date, exclude=None, from_building=None):
+    """Counted Kgs of `from_building`'s other (not rejected) requests that use
+    up `date`'s limit:
+
+      day      everything requested for that date, delivered or not
+      pending  still to deliver (requested − sent) on requests for earlier
+               dates that aren't completed
+      total    day + pending
+    """
+    from pranera_knit.outward_request_progress import progress
+
+    params = {"date": getdate(date), "exclude": exclude or "", "building": from_building or ""}
     rows = frappe.db.sql("""
         SELECT i.item_code, i.qty, i.stock_uom, r.work_order
         FROM `tabOutward Request Item` i
         JOIN `tabOutward Request` r ON r.name = i.parent AND i.parenttype = 'Outward Request'
         WHERE r.date = %(date)s AND r.name != %(exclude)s
+          AND IFNULL(r.from_building, '') = %(building)s
           AND IFNULL(r.same_day_approval, '') != 'Rejected'
-    """, {"date": getdate(date), "exclude": exclude or ""}, as_dict=True)
-    return counted_kgs(rows)
+    """, params, as_dict=True)
+    day = counted_kgs(rows)
+
+    earlier = {r.name: r.work_order for r in frappe.db.sql("""
+        SELECT r.name, r.work_order
+        FROM `tabOutward Request` r
+        WHERE r.date < %(date)s AND r.name != %(exclude)s
+          AND IFNULL(r.from_building, '') = %(building)s
+          AND IFNULL(r.request_status, '') != 'Completed'
+          AND IFNULL(r.same_day_approval, '') != 'Rejected'
+    """, params, as_dict=True)}
+    pending = counted_kgs([
+        {"item_code": ln["item_code"], "qty": ln["pending"], "stock_uom": ln["uom"],
+         "work_order": earlier[name]}
+        for name, p in progress(list(earlier)).items() for ln in p["lines"]
+    ])
+    return frappe._dict(day=day, pending=pending, total=day + pending)
 
 
 def fmt_kgs(value):
@@ -217,13 +256,18 @@ def approval_reasons(doc, now=None, settings=None):
         reasons.append(_("Late: requests for {0} closed at {1} on {2}").format(
             frappe.format(doc.date, {"fieldtype": "Date"}), fmt_cutoff(settings),
             frappe.format(add_days(doc.date, -1), {"fieldtype": "Date"})))
-    limit = flt(settings.daily_kgs_limit)
+    limit = daily_limit(doc.get("from_building"), settings)
     if limit > 0:
         mine = counted_kgs(doc.get("items"), doc.get("work_order"), settings)
-        total = kgs_booked(doc.date, exclude=doc.name if not doc.is_new() else None) + mine
+        booked = kgs_booked(doc.date, exclude=doc.name if not doc.is_new() else None,
+                            from_building=doc.get("from_building"))
+        total = booked.total + mine
         if mine > 0 and total > limit:
-            reasons.append(_("Over daily limit: {0} Kgs booked for {1} (limit {2} Kgs)").format(
-                fmt_kgs(total), frappe.format(doc.date, {"fieldtype": "Date"}), fmt_kgs(limit)))
+            reasons.append(_("Over daily limit for {0}: {1} Kgs (limit {2} Kgs) = {3} for {4} "
+                             "+ {5} pending from earlier dates").format(
+                doc.get("from_building") or _("no From building"), fmt_kgs(total), fmt_kgs(limit),
+                fmt_kgs(booked.day + mine), frappe.format(doc.date, {"fieldtype": "Date"}),
+                fmt_kgs(booked.pending)))
     return reasons
 
 
@@ -239,11 +283,13 @@ def apply(doc):
     request being saved."""
     before = None if doc.is_new() else doc.get_doc_before_save()
     date_changed = before is None or getdate(before.date) != getdate(doc.date)
+    building_changed = before is not None and \
+        (before.get("from_building") or "") != (doc.get("from_building") or "")
     kgs_changed = before is not None and \
         round(counted_kgs(before.get("items"), before.get("work_order")), 3) != \
         round(counted_kgs(doc.get("items"), doc.get("work_order")), 3)
 
-    if not date_changed and not kgs_changed:
+    if not date_changed and not building_changed and not kgs_changed:
         # Approval state only changes through this module — ignore anything
         # the client or Desk sent.
         for f in APPROVAL_FIELDS:
@@ -259,7 +305,7 @@ def apply(doc):
     settings = get_settings()
     reasons = approval_reasons(doc, now, settings)
     if not date_changed and before.get("same_day_approval") == APPROVED and not reasons:
-        # Approved earlier; this edit lowered the Kgs — nothing new to approve.
+        # Approved earlier; within the limit after this edit — nothing new to approve.
         for f in APPROVAL_FIELDS:
             doc.set(f, before.get(f))
         return

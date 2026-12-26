@@ -107,12 +107,14 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     dateChanged.value && !!config.value?.require_approval && isLate.value
   )
 
-  // Daily Kgs limit: every Kgs row counts; collar / cuff Pcs rows count as
+  // Daily Kgs limit, per From building: its requests for the date + what it
+  // still has to deliver from earlier dates. Every Kgs row counts; collar / cuff Pcs rows count as
   // Pcs × avg weight per piece (Work Order BOM, else Outward Request
   // Settings) — kgsFactors comes from the server so this matches what it
   // counts on save (outward_request_approval.counted_kgs).
-  const dailyKgsLimit = computed(() => Number(config.value?.daily_kgs_limit || 0))
+  const dailyKgsLimit = ref(0)   // the From building's limit; 0 = none
   const dayBookedKgs = ref(0)
+  const dayPendingKgs = ref(0)   // part of dayBookedKgs: pending from earlier dates
   const kgsFactors = ref({})
   const pcsItemCodes = computed(() => [...new Set(items.value
     .filter(r => String(r.stock_uom || '').toLowerCase() === 'pcs' && r.item_code)
@@ -140,14 +142,21 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
   const overLimit = computed(() =>
     dailyKgsLimit.value > 0 && myKgs.value > 0 && dayTotalKgs.value > dailyKgsLimit.value
   )
+  let dayKgsSeq = 0
   async function loadDayKgs() {
-    if (!date.value) { dayBookedKgs.value = 0; return }
-    try {
-      const d = await getOutwardDayKgs(date.value, name.value || undefined)
-      dayBookedKgs.value = Number(d?.booked || 0)
-    } catch { dayBookedKgs.value = 0 }
+    const my = ++dayKgsSeq
+    let d = null
+    if (date.value && fromBuilding.value) {
+      try {
+        d = await getOutwardDayKgs(date.value, name.value || undefined, fromBuilding.value)
+      } catch { /* no hint; the server still checks on save */ }
+    }
+    if (my !== dayKgsSeq) return   // date / building changed meanwhile
+    dailyKgsLimit.value = Number(d?.limit || 0)
+    dayBookedKgs.value = Number(d?.booked || 0)
+    dayPendingKgs.value = Number(d?.pending || 0)
   }
-  watch(() => [date.value, name.value], loadDayKgs)
+  watch(() => [date.value, name.value, fromBuilding.value], loadDayKgs)
 
   const needsApproval = computed(() => lateNeedsApproval.value || overLimit.value)
   const isApprover = computed(() => !!config.value?.is_approver)
@@ -590,7 +599,7 @@ export const useOutwardRequestStore = defineStore('outwardRequest', () => {
     rowAllocation, overAllocated, setFromBuilding, onBatchPicked,
     requiredQtyByItem, itemQtyCheck, qtyMismatches, badWarehouseRows, isAllowedWarehouse,
     config, afterCutoff, minDate, defaultDate, dateInPast, needsApproval, isApprover, approverNames,
-    isLate, lateNeedsApproval, dailyKgsLimit, dayBookedKgs, kgsFactors, rowKgs, myKgs, dayTotalKgs, overLimit, loadDayKgs,
+    isLate, lateNeedsApproval, dailyKgsLimit, dayBookedKgs, dayPendingKgs, kgsFactors, rowKgs, myKgs, dayTotalKgs, overLimit, loadDayKgs,
     deciding, decideApproval, loadConfig,
     loadList, loadLookups, searchWorkOrders, searchPurchaseOrders, searchBatches,
     setSourceType, clearItems, fetchItems, removeItem, duplicateItem, save, open, reset,
