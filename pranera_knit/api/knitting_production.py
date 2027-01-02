@@ -25,7 +25,9 @@ PRODUCTION
 ----------
 Sum of Roll.roll_weight (kgs) per machine; Roll.total_qty (pcs) as well for
 flat (FK) machines, which knit collars / cuffs. The machine is the part of
-Roll.knitting_machine_no before the first "/" (SJ01/2828/PL -> SJ01).
+Roll.knitting_machine_no before the first "/" (SJ01/2828/PL -> SJ01). Sample
+bits cut from a roll since (Sample Bit Issue) lowered its weight; they were
+knitted too, so they are added back.
 
 NEEDLES BROKEN
 --------------
@@ -45,6 +47,7 @@ from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
 from pranera_knit.page_access import denied_pages
+from pranera_knit.sample_bit_events import bits_taken
 
 PAGE_KEY = "knitting-production"
 SHIFT_CHANGE = time(8, 30)
@@ -128,9 +131,9 @@ def get_report(date=None):
 
     # Production from Rolls, by End Roll time. Rolls without an end time
     # (entered on Create Rolls) fall back to their date and shift field.
-    for r in frappe.db.sql(
+    rolls = frappe.db.sql(
         """
-        SELECT knitting_machine_no AS machine, end_time, shift, roll_weight, total_qty
+        SELECT name, knitting_machine_no AS machine, end_time, shift, roll_weight, total_qty
         FROM `tabRoll`
         WHERE docstatus < 2
           AND IFNULL(knitting_machine_no, '') != ''
@@ -141,7 +144,9 @@ def get_report(date=None):
         """,
         (day_start, night_end, date),
         as_dict=True,
-    ):
+    )
+    bits = bits_taken("roll", [r.name for r in rolls])
+    for r in rolls:
         code = _code(r.machine)
         if not code:
             continue
@@ -150,8 +155,9 @@ def get_report(date=None):
             s = _shift_of(r.end_time, night_start)
         else:
             s = "night" if str(r.shift or "").strip() == "2" else "day"
-        row[f"{s}_kgs"] += flt(r.roll_weight)
-        row[f"{s}_pcs"] += int(flt(r.total_qty))
+        bit = bits.get(r.name) or {}
+        row[f"{s}_kgs"] += flt(r.roll_weight) + flt(bit.get("weight"))
+        row[f"{s}_pcs"] += int(flt(r.total_qty) + flt(bit.get("pcs")))
         row[f"{s}_rolls"] += 1
 
     # Needles / sinkers broken, from the Needle / Sinker Issue Material Issues.

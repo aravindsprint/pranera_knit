@@ -1050,3 +1050,30 @@ export const saveNeedleCapacity = ({ workstation, items, spare_percent, counted_
 // (day 08:30–20:30, night 20:30–08:30) and needles broken per shift.
 export const getKnittingProduction = (date) =>
   call('pranera_knit.api.knitting_production.get_report', { date }).then(r => r.message)
+
+// ── Sample Bit Issue ──────────────────────────────────────────────────────
+// pranera_knit/api/sample_bit_issue.py — a bit cut from a roll is posted as a
+// Material Issue, with who issued it and to whom.
+const SB_API = 'pranera_knit.api.sample_bit_issue'
+
+export const getSampleBitSetup = () =>
+  call(`${SB_API}.get_setup`).then(r => r.message)
+
+export const getSampleBitRoll = (value) =>
+  call(`${SB_API}.get_roll`, { value }).then(r => r.message)
+
+export const searchSampleBitParties = (partyType, txt) =>
+  call(`${SB_API}.search_parties`, { party_type: partyType, txt: txt || undefined }).then(r => r.message || [])
+
+// payload.request_id must stay the same when one issue is retried.
+export const issueSampleBit = (payload) =>
+  call(`${SB_API}.issue_bit`, payload).then(r => r.message)
+
+export const getRecentSampleBits = () =>
+  call(`${SB_API}.get_recent`).then(r => r.message)
+
+export const cancelSampleBit = (name) =>
+  call(`${SB_API}.cancel_bit`, { name }).then(r => r.message)
+
+export const getSampleBitReport = (fromDate, toDate) =>
+  call(`${SB_API}.get_report`, { from_date: fromDate, to_date: toDate }).then(r => r.message)

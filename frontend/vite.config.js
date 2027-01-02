@@ -134,6 +134,8 @@ export default defineConfig(({ command }) => ({
           /^\/knit-app\/no-access/,
           /^\/knit-app\/workstation-status-table/,
           /^\/knit-app\/operator-job-cards-table/,
+          /^\/knit-app\/sample-bit-issue/,
+          /^\/knit-app\/sample-bit-report/,
         ],
         runtimeCaching: [
           {

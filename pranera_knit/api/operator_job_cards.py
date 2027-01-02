@@ -30,6 +30,7 @@ from frappe.utils import add_days, flt, get_datetime, getdate, now_datetime, tod
 
 from pranera_knit.job_card_permissions import job_card_condition
 from pranera_knit.page_access import denied_pages
+from pranera_knit.sample_bit_events import bits_taken
 
 PAGE_KEY = "operator-job-cards"
 MACHINE_SQL_RE = "^(SJ|IL|FK)[0-9]"
@@ -105,6 +106,11 @@ def get_operator_job_cards(from_date=None, to_date=None):
             as_dict=True,
         )
     }
+    # Sample bits cut from the rolls since were knitted on the job card too.
+    for jc, bit in bits_taken("job_card", names).items():
+        if jc in rolls:
+            rolls[jc].weight = flt(rolls[jc].weight) + flt(bit.weight)
+            rolls[jc].pcs = flt(rolls[jc].pcs) + flt(bit.pcs)
     operators_by_jc = {}
     for r in frappe.db.sql(
         """
