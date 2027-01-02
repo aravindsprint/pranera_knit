@@ -2,7 +2,7 @@
 //
 // Column definition (shared with components/DataTable.vue):
 //   { key, label, type: 'text' | 'num' | 'int' | 'pct' | 'date' | 'datetime',
-//     width?, pdf?: false (leave out of the PDF), value?: row => any }
+//     decimals? (for 'num', default 2), width?, pdf?: false (leave out of the PDF), value?: row => any }
 //
 // exceljs / jspdf are imported lazily, so they are only downloaded the first
 // time someone actually exports — they never weigh down the normal app bundle.
@@ -22,7 +22,7 @@ export function formatCell(col, v) {
   if (v === null || v === undefined || v === '') return ''
   switch (col.type) {
     case 'num':
-      return (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      return (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: col.decimals ?? 2, maximumFractionDigits: col.decimals ?? 2 })
     case 'int':
       return (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })
     case 'pct':
@@ -116,7 +116,7 @@ export async function exportExcel(filename, sheets) {
           }
         }
         cell.value = v
-        if (c.type === 'num') cell.numFmt = '#,##0.00'
+        if (c.type === 'num') cell.numFmt = `#,##0.${'0'.repeat(c.decimals ?? 2)}`
         if (c.type === 'int') cell.numFmt = '#,##0'
         if (c.type === 'pct') cell.numFmt = '0.0%'
         if (c.type === 'date') cell.numFmt = 'dd-mmm-yyyy'

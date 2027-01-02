@@ -76,11 +76,17 @@ doc_events = {
         ],
         # A Manufacture entry's auto-created Process Loss is cancelled with it
         # (and re-issued afterwards if the Work Order is still finished).
-        "before_cancel": "pranera_knit.process_loss.on_stock_entry_before_cancel",
+        "before_cancel": [
+            "pranera_knit.process_loss.on_stock_entry_before_cancel",
+            # Sample Bit Issue: refused once the roll has moved on.
+            "pranera_knit.sample_bit_events.on_stock_entry_before_cancel",
+        ],
         "on_cancel": [
             "pranera_knit.roll_wise_pick_list_events.on_stock_entry_cancel",
             "pranera_knit.outward_request_events.on_stock_entry_change",
             "pranera_knit.process_loss.on_stock_entry_cancel",
+            # Sample Bit Issue: gives the roll its weight back.
+            "pranera_knit.sample_bit_events.on_stock_entry_cancel",
         ],
     },
     # Roll Pick Assignment is owned by the Textiles And Garments app, not
